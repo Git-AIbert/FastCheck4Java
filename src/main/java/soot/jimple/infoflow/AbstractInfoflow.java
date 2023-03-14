@@ -244,7 +244,7 @@ public abstract class AbstractInfoflow implements IInfoflow {
 	 *                too.
 	 */
 	protected void initializeSoot(String appPath, String libPath, Collection<String> classes, String extraSeed) {
-		if (config.getSootIntegrationMode().needsToInitializeSoot()) { //如果是CreateNewInstance模式
+		if (config.getSootIntegrationMode().needsToInitializeSoot()) { //是否需要初始化soot
 			// reset Soot:
 			logger.info("Resetting Soot...");
 			G.reset(); //重新设置G
@@ -267,7 +267,7 @@ public abstract class AbstractInfoflow implements IInfoflow {
 					Options.v().set_process_dir(processDirs); //设置soot的执行文件夹
 				}
 			} else
-				Options.v().set_soot_classpath(appendClasspath(appPath, libPath)); //TODO：为什么要连接appPath和libPath
+				Options.v().set_soot_classpath(appendClasspath(appPath, libPath));
 
 			// do not merge variables (causes problems with PointsToSets)
 			Options.v().setPhaseOption("jb.ulp", "off");
@@ -275,9 +275,9 @@ public abstract class AbstractInfoflow implements IInfoflow {
 			setSourcePrec();
 		}
 
-		if (config.getSootIntegrationMode().needsToBuildCallgraph()) {
+		if (config.getSootIntegrationMode().needsToBuildCallgraph()) { //是否需要构造调用图
 			// Configure the callgraph algorithm
-			switch (config.getCallgraphAlgorithm()) {
+			switch (config.getCallgraphAlgorithm()) { //配置调用图算法
 			case AutomaticSelection:
 				// If we analyze a distinct entry point which is not static,
 				// SPARK fails due to the missing allocation site and we fall
@@ -325,20 +325,20 @@ public abstract class AbstractInfoflow implements IInfoflow {
 			}
 		}
 
-		if (config.getSootIntegrationMode().needsToInitializeSoot()) {
+		if (config.getSootIntegrationMode().needsToInitializeSoot()) { //是否需要初始化soot
 			// at the end of setting: load user settings:
 			if (sootConfig != null)
-				sootConfig.setSootOptions(Options.v(), config);
+				sootConfig.setSootOptions(Options.v(), config); //加载用户设置
 
 			// load all entryPoint classes with their bodies
 			for (String className : classes)
-				Scene.v().addBasicClass(className, SootClass.BODIES); //添加参数类
-			Scene.v().loadNecessaryClasses(); //按照Options中的配置导入必要的类
+				Scene.v().addBasicClass(className, SootClass.BODIES); //创建Scene，添加参数类
+			Scene.v().loadNecessaryClasses(); //按照Options中的配置加载必要的类
 			logger.info("Basic class loading done.");
 
 			boolean hasClasses = false;
 			for (String className : classes) {
-				SootClass c = Scene.v().forceResolve(className, SootClass.BODIES); //解析参数类
+				SootClass c = Scene.v().forceResolve(className, SootClass.BODIES); //强制解析参数类
 				if (c != null) {
 					c.setApplicationClass(); //将c设置为应用类
 					if (!c.isPhantomClass() && !c.isPhantom())
@@ -425,7 +425,7 @@ public abstract class AbstractInfoflow implements IInfoflow {
 			// application already provides us with a CG.
 			if (config.getCallgraphAlgorithm() != CallgraphAlgorithm.OnDemand && !Scene.v().hasCallGraph()) {
 				PackManager.v().getPack("wjpp").apply();
-				PackManager.v().getPack("cg").apply();
+				PackManager.v().getPack("cg").apply(); //执行cg包的配置
 			}
 		}
 
@@ -435,8 +435,8 @@ public abstract class AbstractInfoflow implements IInfoflow {
 
 		if (config.getSootIntegrationMode().needsToBuildCallgraph()) {
 			// Run the preprocessors
-			for (PreAnalysisHandler tr : preProcessors)
-				tr.onAfterCallgraphConstruction();
+			for (PreAnalysisHandler tr : preProcessors) //预处理器
+				tr.onAfterCallgraphConstruction(); //构造后
 		}
 	}
 
@@ -458,7 +458,7 @@ public abstract class AbstractInfoflow implements IInfoflow {
 		}
 
 		if (config.getSootIntegrationMode() != SootIntegrationMode.UseExistingInstance)
-			initializeSoot(appPath, libPath, entryPointCreator.getRequiredClasses());
+			initializeSoot(appPath, libPath, entryPointCreator.getRequiredClasses()); //初始化soot
 
 		// entryPoints are the entryPoints required by Soot to calculate Graph -
 		// if there is no main method, we have to create a new main method and
@@ -553,7 +553,7 @@ public abstract class AbstractInfoflow implements IInfoflow {
 
 			// Initialize the source sink manager
 			if (sourcesSinks != null)
-				sourcesSinks.initialize();
+				sourcesSinks.initialize(); //source-sink初始化
 
 			// Perform constant propagation and remove dead code
 			if (config.getCodeEliminationMode() != CodeEliminationMode.NoCodeElimination) {
@@ -572,7 +572,7 @@ public abstract class AbstractInfoflow implements IInfoflow {
 			if (config.getCallgraphAlgorithm() != CallgraphAlgorithm.OnDemand)
 				logger.info("Callgraph has {} edges", Scene.v().getCallGraph().size());
 
-			IInfoflowCFG iCfg = icfgFactory.buildBiDirICFG(config.getCallgraphAlgorithm(),
+			IInfoflowCFG iCfg = icfgFactory.buildBiDirICFG(config.getCallgraphAlgorithm(), //构造ICFG
 					config.getEnableExceptionTracking());
 
 			if (config.isTaintAnalysisEnabled())
@@ -626,7 +626,7 @@ public abstract class AbstractInfoflow implements IInfoflow {
 				oneSourceAtATime.nextSource();
 
 			// Create the executor that takes care of the workers
-			int numThreads = Runtime.getRuntime().availableProcessors();
+			int numThreads = Runtime.getRuntime().availableProcessors(); //线程数
 			InterruptableExecutor executor = executorFactory.createExecutor(numThreads, true, config);
 			executor.setThreadFactory(new ThreadFactory() {
 
@@ -1237,14 +1237,14 @@ public abstract class AbstractInfoflow implements IInfoflow {
 		excludedMethods.addAll(Scene.v().getEntryPoints());
 
 		ICodeOptimizer dce = new DeadCodeEliminator();
-		dce.initialize(config);
-		dce.run(dceManager, excludedMethods, sourcesSinks, taintWrapper);
+		dce.initialize(config); //初始化死代码删除器
+		dce.run(dceManager, excludedMethods, sourcesSinks, taintWrapper); //执行死代码删除
 
 		// Restore the points-to analysis. This may restore a PAG that contains outdated
 		// methods, but it's still better than running the entire callgraph algorithm
 		// again. Continuing with the DumbPointerAnalysis is not a viable solution
 		// either, since it heavily over-approximates.
-		if (pta != null && !(pta instanceof DumbPointerAnalysis)) {
+		if (pta != null && !(pta instanceof DumbPointerAnalysis)) { //重建指向分析
 			PointsToAnalysis newPta = scene.getPointsToAnalysis();
 			if (newPta == null || newPta instanceof DumbPointerAnalysis)
 				scene.setPointsToAnalysis(pta);
@@ -1353,10 +1353,10 @@ public abstract class AbstractInfoflow implements IInfoflow {
 	 */
 	private void checkAndFixConfiguration() {
 		final AccessPathConfiguration accessPathConfig = config.getAccessPathConfiguration();
-		if (config.getStaticFieldTrackingMode() != StaticFieldTrackingMode.None
-				&& accessPathConfig.getAccessPathLength() == 0)
+		if (config.getStaticFieldTrackingMode() != StaticFieldTrackingMode.None //进行静态域追踪
+				&& accessPathConfig.getAccessPathLength() == 0) //追踪长度为0
 			throw new RuntimeException("Static field tracking must be disabled if the access path length is zero");
-		if (config.getSolverConfiguration().getDataFlowSolver() == DataFlowSolver.FlowInsensitive) {
+		if (config.getSolverConfiguration().getDataFlowSolver() == DataFlowSolver.FlowInsensitive) { //流不敏感
 			config.setFlowSensitiveAliasing(false);
 			config.setEnableTypeChecking(false);
 			logger.warn("Disabled flow-sensitive aliasing because we are running with "

@@ -32,6 +32,7 @@ public class FlowDroidDemo {
     }
     public void run() throws Exception {
         libPath = System.getProperty("java.home") + File.separator + "lib" + File.separator + "rt.jar"; //soot类路径
+        System.out.println(libPath);
 //        libPath = "";
 
         appPath = "target/classes"; //应用路径
@@ -48,7 +49,7 @@ public class FlowDroidDemo {
         epoints.add(entry_point);
 
         Infoflow infoFlow = getInfoFlow();
-        EasyTaintWrapper easyTaintWrapper = new EasyTaintWrapper(new File("EasyTaintWrapperSource.txt")); //污点分析包装器
+        EasyTaintWrapper easyTaintWrapper = new EasyTaintWrapper(new File("EasyTaintWrapperSource.txt")); //污点包装器
 
 
         infoFlow.setTaintWrapper(easyTaintWrapper); //设置污点包装器
@@ -66,18 +67,18 @@ public class FlowDroidDemo {
         }
     }
 
-    public static List<String> excludedPackages() {
-        List<String> excludedPackages = new LinkedList<>();
-        excludedPackages.add("sun.*");
-        excludedPackages.add("javax.*");
-        excludedPackages.add("com.sun.*");
-        excludedPackages.add("com.ibm.*");
-        excludedPackages.add("org.xml.*");
-        excludedPackages.add("org.w3c.*");
-        excludedPackages.add("apple.awt.*");
-        excludedPackages.add("com.apple.*");
-        return excludedPackages;
-    }
+//    public static List<String> excludedPackages() {
+//        List<String> excludedPackages = new LinkedList<>();
+//        excludedPackages.add("sun.*");
+//        excludedPackages.add("javax.*");
+//        excludedPackages.add("com.sun.*");
+//        excludedPackages.add("com.ibm.*");
+//        excludedPackages.add("org.xml.*");
+//        excludedPackages.add("org.w3c.*");
+//        excludedPackages.add("apple.awt.*");
+//        excludedPackages.add("com.apple.*");
+//        return excludedPackages;
+//    }
 
     private static Infoflow getInfoFlow() {
         Infoflow infoFlow = new Infoflow(); //创建分析纯java程序的Infoflow实例
@@ -86,7 +87,7 @@ public class FlowDroidDemo {
             public void setSootOptions(Options options, InfoflowConfiguration config) { //对soot的选项进行设置
                 // TODO: set included packages.
                 // options.set_include(includeList);
-                options.set_exclude(excludedPackages());
+//                options.set_exclude(excludedPackages());
                 options.set_output_format(Options.output_format_none);
             }
         });
