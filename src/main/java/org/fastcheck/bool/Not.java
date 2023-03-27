@@ -1,6 +1,8 @@
 package org.fastcheck.bool;
 
 import org.fastcheck.util.BDDExpr;
+import soot.jimple.Stmt;
+import soot.jimple.SwitchStmt;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -74,8 +76,25 @@ public class Not extends BoolExpr {
         return base.containsUnk();
     }
 
+    public Stmt getTest() {
+        assert base instanceof Terminal;
+        return base.getTest();
+    }
+
+    public int getBranchNum() {
+        assert base instanceof Atom;
+        Atom b = (Atom) base; //not的base
+        if (b.cond instanceof SwitchStmt) //如果b代表的不只两个分支，返回-1代表!b不只一个分支
+            return -1;
+        return 1 - b.val; //如果!b代表一个分支，如果是base是0，则返回1，如果base是1，则返回0
+    }
+
     @Override
     public String internalString(BoolExpr last){
         return "! " + base.internalString(this);
+    }
+
+    public String longMessage(boolean not){
+        return base.longMessage(true);
     }
 }

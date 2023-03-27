@@ -57,9 +57,20 @@ public class Atom extends Terminal {
         return s;
     }
 
+    public Stmt getTest() {
+        return cond;
+    }
+
+    public int getBranchNum() {
+        return val;
+    }
 
     @Override
     public String internalString(BoolExpr b) {
         return "c" + id;
+    }
+
+    public String longMessage(boolean not){ //生成原子的条件信息
+        return message(not, val, cond); //生成分支节点cond的第val条分支的信息
     }
 }

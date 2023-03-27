@@ -96,10 +96,11 @@ public class Slice {
                     break;
                 }
                 regions.add((RegionNode) n);
-            } else if (reachesRegion() || n instanceof AssignNode || n instanceof ParamAtEntry) { //如果是第二次进行可达性分析，不检测包装器且不进行summary
+            } else if (reachesRegion() || n instanceof AssignNode || n instanceof ParamAtEntry ||
+                    (n instanceof ParamAtCall && Main.taintConfig.isTransferMethod(n.getCFGNode().getInvokeExpr().getMethod()))) {
                 for (VFGNode s : n.succs) {
                     assert s != null;
-                    worklist.push(new Pair<VFGNode, VFGNode>(s, null));
+                    worklist.push(new Pair<VFGNode, VFGNode>(s, src));
                 }
             } else if (n instanceof ParamAtCall) { //调用参数
                 for (VFGNode s : n.succs) { //n的后继节点s，一定是ParamAtEntry
@@ -179,5 +180,9 @@ public class Slice {
 
     boolean inSlice(VFGNode n) {
         return (nodes.contains(n));
+    }
+
+    public int name() {
+        return id;
     }
 }

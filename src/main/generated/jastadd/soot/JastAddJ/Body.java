@@ -1,22 +1,12 @@
 package soot.JastAddJ;
 
-import java.util.HashSet;
-import java.io.File;
 import java.util.*;
-import beaver.*;
 import java.util.ArrayList;
-import java.util.zip.*;
-import java.io.*;
-import java.io.FileNotFoundException;
-import java.util.Collection;
+
+import org.fastcheck.tag.ASTNodeTag;
 import soot.*;
-import soot.util.*;
 import soot.jimple.*;
-import soot.coffi.ClassFile;
-import soot.coffi.method_info;
-import soot.coffi.CONSTANT_Utf8_info;
-import soot.tagkit.SourceFileTag;
-import soot.coffi.CoffiMethodSource;
+
 /**
   * @ast class
  * 
@@ -494,6 +484,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.TableSwitchStmt newTableSwitchStmt(Value key, int lowIndex, int highIndex, java.util.List targets, Unit defaultTarget, ASTNode location) {
       soot.jimple.TableSwitchStmt stmt = Jimple.v().newTableSwitchStmt(key, lowIndex, highIndex, targets, defaultTarget);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(key);
       if(tag != null) stmt.getKeyBox().addTag(tag);
       return stmt;
@@ -503,6 +494,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.LookupSwitchStmt newLookupSwitchStmt(Value key, java.util.List lookupValues, java.util.List targets, Unit defaultTarget, ASTNode location) {
       soot.jimple.LookupSwitchStmt stmt = Jimple.v().newLookupSwitchStmt(key, lookupValues, targets, defaultTarget);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(key);
       if(tag != null) stmt.getKeyBox().addTag(tag);
       return stmt;

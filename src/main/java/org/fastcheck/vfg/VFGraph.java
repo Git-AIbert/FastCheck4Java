@@ -1,27 +1,24 @@
 package org.fastcheck.vfg;
 
 import org.fastcheck.Main;
-import org.fastcheck.PrintDot;
-import org.fastcheck.TaintTransfer;
+import org.fastcheck.sourceSink.TaintTransfer;
 import org.fastcheck.analysis.ReachingDefAnalysis;
 import org.fastcheck.bool.BoolExpr;
 import org.fastcheck.util.ThreeLevelMap;
 import soot.*;
 import soot.jimple.*;
+import soot.jimple.internal.JInstanceFieldRef;
 import soot.jimple.spark.sets.PointsToSetInternal;
 import soot.jimple.toolkits.callgraph.CallGraph;
 import soot.jimple.toolkits.callgraph.Edge;
 import soot.toolkits.scalar.FlowSet;
 
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.PrintStream;
 import java.util.*;
 
 public class VFGraph {
 
-    ThreeLevelMap<Stmt, Value, Boolean, VFGNode> nodes = new ThreeLevelMap<Stmt, Value, Boolean, VFGNode>();
-    Map<Object, RegionNode> regions = new HashMap<Object, RegionNode>();
+    public ThreeLevelMap<Stmt, Value, Boolean, VFGNode> nodes = new ThreeLevelMap<Stmt, Value, Boolean, VFGNode>();
+    public Map<Object, RegionNode> regions = new HashMap<Object, RegionNode>();
 
     public VFGraph() {
     }
@@ -59,7 +56,6 @@ public class VFGraph {
                 CallGraph cg = Scene.v().getCallGraph(); //获取调用图
                 Iterator<Edge> edgeIterator = cg.edgesOutOf(stmt); //调用图边迭代器
                 InvokeExpr invokeExpr = stmt.getInvokeExpr(); //调用表达式
-                //TODO：转移函数
                 //TODO：java可变参数
                 if(invokeExpr instanceof DynamicInvokeExpr){
                     throw new Exception("未处理的调用类型");
@@ -83,7 +79,6 @@ public class VFGraph {
                 }
                 while(edgeIterator.hasNext()){
                     SootMethod tgt = edgeIterator.next().tgt();
-                    //TODO：判断是否是sink或transfer函数
                     if(tgt != null &&
                             tgt.getSubSignature().equals(invokeExpr.getMethod().getSubSignature())){
                         ArrayList<IdentityStmt> ids = Main.cfgInfo.getIdentityStmts(tgt);
@@ -95,10 +90,15 @@ public class VFGraph {
                             Set<TaintTransfer> transfers = Main.taintConfig.getTransfers(tgt);
                             for (TaintTransfer transfer : transfers) {
                                 VFGNode from = null;
+                                VFGNode from_region = null;
                                 if(transfer.from == TaintTransfer.BASE && invokeExpr instanceof InstanceInvokeExpr){
                                     InstanceInvokeExpr instanceInvokeExpr = (InstanceInvokeExpr) invokeExpr;
                                     Value baseVal = instanceInvokeExpr.getBase();
+                                    SootClass sootClass = Scene.v().getSootClass(baseVal.getType().toString());
+//                                    if(transfer.to == TaintTransfer.RESULT)
                                     from = get(stmt, baseVal, false, method, -1);
+//                                    else
+                                    from_region = getRegion(baseVal, stmt, method);
                                 }
                                 if(transfer.from >= 0){
                                     Value argVal = stmt.getInvokeExpr().getArg(transfer.from);
@@ -112,11 +112,14 @@ public class VFGraph {
                                 if(transfer.to == TaintTransfer.BASE && invokeExpr instanceof InstanceInvokeExpr){
                                     InstanceInvokeExpr instanceInvokeExpr = (InstanceInvokeExpr) invokeExpr;
                                     Value baseVal = instanceInvokeExpr.getBase();
-                                    to = get(stmt, baseVal, false, method, -1);
+//                                    to = get(stmt, baseVal, false, method, -1);
+                                    to = getRegion(baseVal, stmt, method);
                                 }
 
                                 assert from != null;
                                 from.addSucc(to, BoolExpr.TRUE);
+                                if(from_region != null)
+                                    from_region.addSucc(to, BoolExpr.TRUE);
                             }
                             break;
                         }
@@ -230,9 +233,9 @@ public class VFGraph {
         return Main.taintConfig.isSourceMethod(method);
     }
 
-    static boolean isSinkCall(Stmt n, int argNum) { //TODO：考虑参数位置
+    static boolean isSinkCall(Stmt n, int argNum) {
         if (n.containsInvokeExpr()) {
-            return Main.taintConfig.isSinkMethod(n.getInvokeExpr().getMethod());
+            return Main.taintConfig.isSink(n.getInvokeExpr().getMethod(), argNum);
         }
         return false;
     }
@@ -262,6 +265,24 @@ public class VFGraph {
             PointsToSet pointsToSet = pta.reachingObjects((Local) base);
             pointsToSet = pta.reachingObjectsOfArrayElement(pointsToSet);
             return getRegionInternal(v, where, method, pointsToSet);
+        }else if(v instanceof Local){ //表示污染Local.taint，区域节点是通过Local.taint表示的，但是该区域是通过local的hashCode检索的
+            //查找v的别名
+            Local local = (Local)v;
+            PointsToSet pointsToSet = pta.reachingObjects(local);
+            PointsToSetInternal p2s = (PointsToSetInternal) pointsToSet;
+            Integer hashCode = p2s.pointsToSetHashCode();
+            //表示该区域
+            SootClass sootClass = Scene.v().getSootClass(local.getType().toString());
+            AbstractSootFieldRef fieldRef = new AbstractSootFieldRef(sootClass, "taint", G.v().soot_VoidType(), false);
+            JInstanceFieldRef instanceFieldRef = new JInstanceFieldRef(local, fieldRef);
+            //创建区域，并将其放入regions
+            RegionNode regionNode = regions.get(hashCode);
+            if(regionNode == null){
+                regionNode = new RegionNode(instanceFieldRef);
+                regions.put(hashCode, regionNode);
+            }
+            regionNode.addStmt(method, where);
+            return regionNode;
         }
 
         throw new Exception("未处理的区域类型");
@@ -314,29 +335,5 @@ public class VFGraph {
             throw new Exception("defines未处理的定义语句");
         }
         return v == defVal; //如果到达定义n对e进行了内存写入，返回true
-    }
-
-    public void printFullDot() {
-        /* printing */
-        try {
-            PrintStream ps = new PrintStream(new FileOutputStream("graphs/depgraph.dot"));
-            ps.println("digraph alltogether { ");
-            ps.println("  node[fontsize=12];");
-            ps.println("  graph[center = true];");
-
-            for (VFGNode n : nodes.threeFinalValues()){
-                PrintDot.printDot(ps, null, n, null);
-            }
-            for (VFGNode n : regions.values()){
-                PrintDot.printDot(ps, null, n, null);
-            }
-
-
-            ps.println("} ");
-            ps.close();
-
-        } catch(IOException iex) {
-            System.out.println(" problem writting dot file");
-        }
     }
 }

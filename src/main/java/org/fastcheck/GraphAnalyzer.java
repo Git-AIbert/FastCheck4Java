@@ -8,6 +8,7 @@ import org.fastcheck.vfg.VFGNode;
 import org.fastcheck.vfg.VFGraph;
 import soot.*;
 import soot.jimple.Stmt;
+import soot.jimple.SwitchStmt;
 
 import java.util.*;
 
@@ -16,10 +17,10 @@ public class GraphAnalyzer {
 
     public enum Category {
 
-        NOT_FLOW(0, "not_flowed", "Sources never flow into sink"),
-        FLOW_ALWAYS(1,  "flowed.always", "Sources always flow into sink"),
-        FLOW_COND(2,  "flowed.cond", "Sources flow into sink on some path"),
-        FLOW_UNKNOWN(3, "flowed.unknown", "Sources may flow into sink, but guard condition has unk");
+        NOT_FLOW(0, "not_flowed", "Source never flow into sink"),
+        FLOW_COND(1,  "flowed.cond", "Source flow into sink on some path"),
+        FLOW_ALWAYS(2,  "flowed.always", "Source always flow into sink"),
+        FLOW_UNKNOWN(3, "flowed.unknown", "Source may flow into sink, but guard condition has unk");
 
 
         public final String dirname; //目录名
@@ -40,8 +41,8 @@ public class GraphAnalyzer {
     static TreeSet<Pair<SootMethod, Stmt>> sites = new TreeSet<Pair<SootMethod, Stmt>>(
             new Comparator<Pair<SootMethod, Stmt>>() {
                 public int compare(Pair<SootMethod, Stmt> a, Pair<SootMethod, Stmt> b) {
-//                    return PrintDot.location(a.snd, false).compareTo(PrintDot.location(b.snd, false));  //TODO
-                    return 0;
+//                    return PrintDot.location(a.snd, false).compareTo(PrintDot.location(b.snd, false));
+                    return a.snd.hashCode() - b.snd.hashCode();
                 }
             }
     );
@@ -86,41 +87,76 @@ public class GraphAnalyzer {
 
         if (s.reachesSink()) { //如果切片到达sink，进行带卫兵的可达性检测
             (new GuardsVFG(s)).genGuards(condToSinks); //生成VFG卫兵，也就是到每个sink的条件
-            globalCond = simplify(computeLeakCond(condToSinks, VFGraph.getDefValue(site), s)); //计算泄漏条件并化简
+            //输出流入每个sink的条件
+//            for (BoolExpr expr : condToSinks.values()) {
+//                System.out.println(expr);
+//            }
+            globalCond = simplify(computeLeakCond(condToSinks, VFGraph.getDefValue(site), s)); //计算到达任意sink的条件并化简
         }
 
-        s.kind = getKind(s, globalCond);
+        s.kind = getKind(s, globalCond); //判断slice的类型
+        
+        List<BoolExpr> sol = null; //解
+        if(s.kind == Category.FLOW_COND){ //如果在某些条件下流入sink，使用SAT求解器进行求解
+            if(Options.notToSink) //如果要求的是未流入sink的解，对条件取反
+                globalCond = globalCond.not();
+            BoolExpr branchCorr = genBranchCorrelation(globalCond); //一致性公式，表示路径上的所有Switch节点有且仅有一个被选择
+            sol = SATProblem.solve(globalCond/*.and(branchCorr)*/); //进行求解
+            if (sol.isEmpty()){ //如果无解
+                if(Options.notToSink) //不流入sink无解，表示一定流入sink
+                    s.kind = Category.FLOW_ALWAYS;
+                else //流入sink无解，表示一定不流入sink
+                    s.kind = Category.NOT_FLOW;
+            } else
+                for (BoolExpr e : sol) //TODO：什么时候会出现这种情况
+                    if (e == BoolExpr.UNK){ //泄漏解中存在Unknown
+                        s.kind = Category.FLOW_UNKNOWN;
+                        break;
+                    }
+        }
+
+        List<BoolExpr> originalSol = sol; //保存解
+        if(sol != null && s.kind != Category.FLOW_UNKNOWN){ //只有在不包含unknown的情况下才会清除
+            List<BoolExpr> tmp = null;
+            if (Options.cleanupPath && sol.size() > 1) //消除不必要的测试，并对相关测试进行排序
+                tmp = cleanCond(site, sol, s);
+            if (tmp == null)
+                sortPath(sol); //对sol进行排序
+            else //在cleanLeakCond函数内的遍历顺序已经进行了排序
+                sol = tmp;
+        }
+
+        //输出分类描述
         System.out.println(s.kind.description);
 
-        List<BoolExpr> flowedSol = null; //流入到sink的条件的解
-
-        if(s.kind == Category.FLOW_COND || s.kind == Category.FLOW_ALWAYS){
-            flowedSol = SATProblem.solve(globalCond); //对流入sink的条件进行求解
-
-            if (flowedSol == null || flowedSol.isEmpty()) //没有泄漏解
-                s.kind = Category.FLOW_ALWAYS;
-            else
-                for (BoolExpr e : flowedSol)
-                    if (e == BoolExpr.UNK) //泄漏解中存在Unknown
-                        s.kind = Category.FLOW_UNKNOWN;
+        //如果存在解，输出解的描述
+        if(sol != null && !sol.isEmpty()){
+            //输出一个解
+            System.out.print("solution:");
+            for (BoolExpr boolExpr : sol) {
+                System.out.print("    " + boolExpr);
+            }
+            System.out.println();
+            //输出原子对应的CFG语句
+            for (BoolExpr boolExpr : sol) {
+                while(boolExpr instanceof Not){
+                    Not not = (Not) boolExpr;
+                    boolExpr = not.base;
+                }
+                assert boolExpr instanceof Atom;
+                Atom atom = (Atom)boolExpr;
+                System.out.println(boolExpr + " :" + atom.cond.toString() + " [" + atom.val + "]");
+            }
         }
 
-        //输出流入sink的条件
-        for (BoolExpr expr : condToSinks.values()) {
-            System.out.println(expr);
+        if(Options.genDot || Options.genHtml){
+            Set<Atom> alltests = new HashSet<Atom>();
+            PrintDot.printDot(s, alltests);
+            PrintDot.generatePNG(s);
+            if(Options.genHtml){
+                PrintHtml.printHtml(s, sol, null, alltests, Options.genDot);
+            }
         }
-
-//        //输出原子对应的CFG语句
-//        assert flowedSol != null;
-//        for (BoolExpr boolExpr : flowedSol) {
-//            while(boolExpr instanceof Not){
-//                Not not = (Not) boolExpr;
-//                boolExpr = not.base;
-//            }
-//            assert boolExpr instanceof Atom;
-//            Atom atom = (Atom)boolExpr;
-//            System.out.println(boolExpr + " :" + atom.cond.toString() + " [" + atom.val + "]");
-//        }
     }
 
     public static BoolExpr simplify(BoolExpr glc) { //通过BDD对BoolExpr进行化简
@@ -135,14 +171,14 @@ public class GraphAnalyzer {
     //计算全局条件，到每个sink的条件为condToSinks，要追踪的值为srcValue，切片为s
     private static BoolExpr computeLeakCond(Map<SinkLikeNode, BoolExpr> condToSinks, Value srcValue, Slice s) { //计算全局条件
         BoolExpr globalCond = BoolExpr.FALSE;
-        for (SinkLikeNode fr : condToSinks.keySet())  {
+        for (SinkLikeNode fr : condToSinks.keySet()) { //对所有到达sink的条件进行或运算，得到到达任意sink的条件
             Value sinkValue = fr.getSinkValue();
-            globalCond = globalCond.or(filterNC(filterNC(condToSinks.get(fr), sinkValue, s), srcValue, s)); //德摩根律
+            globalCond = globalCond.or(filterNC(filterNC(condToSinks.get(fr), sinkValue, s), srcValue, s));
         }
         return globalCond;
     }
 
-    private static BoolExpr filterNC(BoolExpr g, Value freed, Slice s) { //对freed过滤null常量
+    private static BoolExpr filterNC(BoolExpr g, Value freed, Slice s) { //对freed过滤null常量  TODO：
 //        if (!Options.filterNullChecks) //如果选项不过滤null，返回g
 //            return g;
 //
@@ -170,6 +206,24 @@ public class GraphAnalyzer {
         return g;
     }
 
+    static List<BoolExpr> cleanCond(Stmt src, List<BoolExpr> path, Slice s) { //只会找到一条泄漏路径
+//        Set<Stmt> visited = new HashSet<Stmt>();
+//        List<BoolExpr> toReturn = new ArrayList<BoolExpr>();
+
+
+        sortPath(path);
+        return path;
+    }
+
+    public static void sortPath(List<BoolExpr> path) {
+        Collections.sort(path, new Comparator<BoolExpr> () {
+            public int compare(BoolExpr o1, BoolExpr o2) {
+//                return o1.longMessage(false).compareTo(o2.longMessage(false));
+                return o1.toString().compareTo(o2.toString());
+            }
+        });
+    }
+
     private static Category getKind(Slice s, BoolExpr cond) {
         if(!s.reachesSink()){
             return Category.NOT_FLOW;
@@ -186,5 +240,30 @@ public class GraphAnalyzer {
         }
 
         return Category.FLOW_UNKNOWN; //超出了追踪高度限制
+    }
+
+    private static BoolExpr genBranchCorrelation(BoolExpr e) { //为e中提到的所有分支生成分支相关性
+        BoolExpr b = BoolExpr.TRUE;
+        Set<Stmt> done = new HashSet<Stmt>(); //已经处理的分支节点
+        for (Atom a : e.getAtoms()) { //对e中所有的原子
+            Stmt s = a.getTest(); //原子a所在的分支节点s
+            if (!done.contains(s)) {
+                done.add(s);
+                if (s instanceof SwitchStmt) { //s是switch分支节点
+                    int numSuccs = ((SwitchStmt) s).getTargets().size();
+                    if(((SwitchStmt) s).getDefaultTarget() != null)
+                        numSuccs++;
+                    BoolExpr clause = BoolExpr.FALSE;
+                    for (int i = 0; i < numSuccs; i ++) //将s所有后继的原子进行析取，得到该Switch分支的所有条件的并
+                        clause = clause.or(Atom.get(s, i));
+                    b = b.and(clause);
+                    for (int i = 0; i < numSuccs; i ++)
+                        for (int j = i+1; j < numSuccs; j ++)
+                            b = b.and(Atom.get(s,i).not() //合取 i和j分支公共的条件的非，表示不能同时满足两个分支
+                                    .or(Atom.get(s,j).not()));
+                }
+            }
+        }
+        return b;
     }
 }

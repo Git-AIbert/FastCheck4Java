@@ -2,30 +2,37 @@ package org.fastcheck;
 
 import java.io.File;
 import java.util.*;
+import java.util.List;
 
 import org.fastcheck.analysis.ReachingDefAnalysis;
+import org.fastcheck.sourceSink.TaintConfig;
+import org.fastcheck.tag.ASTNodeTag;
+import org.fastcheck.tag.MethodTag;
+import org.fastcheck.tag.SwitchTag;
 import org.fastcheck.vfg.VFGraph;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import soot.*;
-import soot.jimple.*;
+import soot.Body;
+import soot.JastAddJ.*;
 import soot.jimple.infoflow.entryPointCreators.DefaultEntryPointCreator;
 import soot.jimple.infoflow.entryPointCreators.IEntryPointCreator;
 import soot.jimple.spark.SparkTransformer;
-import soot.jimple.spark.pag.Node;
-import soot.jimple.spark.sets.DoublePointsToSet;
-import soot.jimple.spark.sets.EmptyPointsToSet;
-import soot.jimple.spark.sets.HybridPointsToSet;
-import soot.jimple.spark.sets.P2SetVisitor;
 import soot.options.Options;
+import soot.tagkit.SourceFileTag;
+import soot.tagkit.SourceLnPosTag;
 import soot.toolkits.graph.BriefUnitGraph;
+
+import static org.fastcheck.Options.OUTDIR;
+
 
 public class Main {
     protected final Logger logger = LoggerFactory.getLogger(getClass());
     protected static String appPath = "src/main/java";
+//    protected static String appPath = "target/classes";
     protected static String libPath = System.getProperty("java.home") + File.separator + "lib" + File.separator + "rt.jar";
 
-    protected static String classname = "org.testCase.StringAppend";
+    protected static String classname = "org.testCase.CallTaint";
 
     protected static List<String> entryPoints = new ArrayList<String>();
     protected static final String entry_point = "<"+classname+": void main(java.lang.String[])>";
@@ -41,10 +48,7 @@ public class Main {
 
     protected SootMethod dummyMainMethod;
     protected Collection<SootMethod> additionalEntryPointMethods;
-    protected static Set<Local> localSet= new HashSet<Local>();
-    protected static Set<StaticFieldRef> staticFieldRefSet = new HashSet<StaticFieldRef>();
-    protected static Set<InstanceFieldRef> instanceFieldRefSet = new HashSet<InstanceFieldRef>();
-    protected static Set<ArrayRef> arrayRefSet = new HashSet<ArrayRef>();
+
 
     static {
         entryPoints.add(entry_point);
@@ -72,14 +76,20 @@ public class Main {
         //实例化VFG图
         graph = new VFGraph();
         cfgInfo = new CFGInfo();
+        //找到函数以及语句的源文件位置
+        addMethodTag();
+        //为Stmt添加Tag
+        addStmtTag();
         //保存CFG
         computeCFG();
         //构造值流图
         constructUnguardedGraph();
+        //准备输出目录
+        prepareOutputFiles();
         //对值流图进行分析
         GraphAnalyzer.findAndPrintLeaks(graph);
         //输出值流图
-        graph.printFullDot();
+        PrintDot.printFullDot(graph);
 
 
         this.dummyMainMethod = entryPointCreator.createDummyMain();
@@ -180,6 +190,40 @@ public class Main {
         System.out.println("[spark] Done!");
     }
 
+    private static void addMethodTag(){
+        Program program = SootResolver.v().getProgram();
+        int numCompilationUnit = program.getNumCompilationUnit();
+        for(int i = 0; i < numCompilationUnit; i++){
+            CompilationUnit compilationUnit = program.getCompilationUnit(i);
+            for (TypeDecl typeDecl : compilationUnit.getTypeDeclList()) {
+                if(typeDecl instanceof ClassDecl){ //类定义 TODO：不清楚是否适用于内部类
+                    ClassDecl classDecl = (ClassDecl) typeDecl;
+                    SootClass sootClass = classDecl.getSootClassDecl();
+
+                    SourceFileTag sourceFileTag = (SourceFileTag) sootClass.getTag(SourceFileTag.NAME);
+
+                    for (BodyDecl bodyDecl : classDecl.getBodyDecls()) {
+                        if(bodyDecl instanceof MethodDecl){ //函数定义
+                            MethodDecl methodDecl = (MethodDecl) bodyDecl;
+                            SootMethod sootMethod = methodDecl.sootMethod;
+
+                            int start = methodDecl.getStart();
+                            int end = methodDecl.getEnd();
+
+                            int startLine = CompilationUnit.getLine(start);
+                            int startCol = CompilationUnit.getColumn(start);
+                            int endLine = CompilationUnit.getLine(end);
+                            int endCol = CompilationUnit.getColumn(end);
+
+                            sootMethod.addTag(sourceFileTag); //函数所在源文件
+                            sootMethod.addTag(new SourceLnPosTag(startLine, endLine, startCol, endCol)); //函数在源文件中的位置
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     static void computeCFG(){
         Collection<SootClass> app = Scene.v().getApplicationClasses();
         for (SootClass sc : app) {
@@ -188,10 +232,18 @@ public class Main {
                 Body activeBody = method.retrieveActiveBody(); //获取函数体
                 BriefUnitGraph cfg = new BriefUnitGraph(activeBody); //创建控制流图
                 cfgInfo.addCFG(method, cfg);
+            }
+        }
+    }
 
-
-//                Set<Local> varSet = getVar(sc, method.getName());
-//                printLocalIntersects(varSet);
+    static void addStmtTag(){
+        Collection<SootClass> app = Scene.v().getApplicationClasses();
+        for (SootClass sc : app) {
+            for (SootMethod method : sc.getMethods()) {
+                //为每个stmt添加methodTag
+                for (Unit unit : method.retrieveActiveBody().getUnits()) {
+                    unit.addTag(new MethodTag(method));
+                }
             }
         }
     }
@@ -214,160 +266,64 @@ public class Main {
         }
     }
 
-
-
-
-
-    private static SootField getField(String classname, String fieldname) {
-        Collection app = Scene.v().getApplicationClasses();
-        Iterator ci = app.iterator();
-        while (ci.hasNext()) {
-            SootClass sc = (SootClass)ci.next();
-            if (sc.getName().equals(classname))
-                return sc.getFieldByName(fieldname);
-        }
-        throw new RuntimeException("Field "+fieldname+" was not found in class "+classname);
-    }
-
-    private static void getVarSet(SootClass sc, String methodname){
-        Iterator mi = sc.getMethods().iterator(); //类sc的方法迭代器
-        while (mi.hasNext()) {
-            SootMethod sm = (SootMethod)mi.next(); //sc的方法sm
-            System.err.println(sm.getName());
-            if (sm.getName().equals(methodname) && sm.isConcrete()) {
-                JimpleBody jb = (JimpleBody)sm.retrieveActiveBody();
-                Iterator ui = jb.getUnits().iterator();
-                while (ui.hasNext()) {
-                    Stmt s = (Stmt)ui.next(); //方法sm内的语句
-                    // find definitions
-                    Iterator bi = s.getDefBoxes().iterator();
-                    while (bi.hasNext()) {
-                        Object o = bi.next();
-                        if (o instanceof ValueBox) {
-                            Value v = ((ValueBox)o).getValue();
-                            if (v instanceof Local) {
-                                localSet.add((Local) v);
-                            }else if(v instanceof StaticFieldRef){
-                                staticFieldRefSet.add((StaticFieldRef) v);
-                            }else if(v instanceof InstanceFieldRef){
-                                instanceFieldRefSet.add((InstanceFieldRef) v);
-                            }else if(v instanceof ArrayRef){
-                                arrayRefSet.add((ArrayRef) v);
-                            }
-                        }
-                    }
+    public static SwitchTag getSwitchTag(soot.jimple.SwitchStmt switchStmt){
+        SwitchTag switchTag = (SwitchTag) switchStmt.getTag(SwitchTag.NAME);
+        if(switchTag == null){
+            //对应的ASTNode
+            ASTNodeTag astNodeTag = (ASTNodeTag) switchStmt.getTag(ASTNodeTag.NAME);
+            soot.JastAddJ.SwitchStmt astSwitchStmt = (soot.JastAddJ.SwitchStmt)astNodeTag.getLocation();
+            //对应的Expr
+            soot.JastAddJ.Expr test = astSwitchStmt.getExpr();
+            //对应的Block
+            soot.JastAddJ.Block switchBlock = astSwitchStmt.getBlock();
+            //DefaultCase
+            DefaultCase defaultCase = null;
+            if(switchStmt.getDefaultTarget() != null){
+                defaultCase = astSwitchStmt.defaultCase();
+            }
+            //ConstCase
+            ArrayList<ConstCase> constCases = new ArrayList<>();
+            for (int j = 0; j < switchBlock.getNumStmt(); j++){
+                soot.JastAddJ.Stmt blockStmt = switchBlock.getStmt(j);
+                if(blockStmt instanceof ConstCase){
+                    ConstCase constCase = (ConstCase) blockStmt;
+//                    int caseValue = constCase.getValue().constant().intValue();
+//                    Constant constant = constCase.getValue().constant();
+//                    Method intValueMethod = Constant.class.getDeclaredMethod("intValue");
+//                    intValueMethod.setAccessible(true);
+//                    caseValue = (int) intValueMethod.invoke(constant);
+                    constCases.add(constCase);
                 }
             }
+            //对ConstCase进行排序
+            constCases.sort(new Comparator<ConstCase>() {
+                @Override
+                public int compare(ConstCase o1, ConstCase o2) {
+                    return o1.getValue().constant().intValue() - o2.getValue().constant().intValue();
+                }
+            });
+            //创建SwitchTag
+            switchTag = new SwitchTag(test, defaultCase, constCases);
+            switchStmt.addTag(switchTag);
         }
+        return switchTag;
     }
 
-    private static Set<Local> getVar(SootClass sc, String methodname){
-        Set<Local> varSet = new HashSet<>();
-        Iterator mi = sc.getMethods().iterator(); //类sc的方法迭代器
-        while (mi.hasNext()) {
-            SootMethod sm = (SootMethod)mi.next(); //sc的方法sm
-            System.err.println(sm.getName());
-            if (sm.getName().equals(methodname) && sm.isConcrete()) {
-                JimpleBody jb = (JimpleBody)sm.retrieveActiveBody();
-                Iterator ui = jb.getUnits().iterator();
-                while (ui.hasNext()) {
-                    Stmt s = (Stmt)ui.next(); //方法sm内的语句
-                    // find definitions
-                    Iterator bi = s.getDefBoxes().iterator();
-                    while (bi.hasNext()) {
-                        Object o = bi.next();
-                        if (o instanceof ValueBox) {
-                            Value v = ((ValueBox)o).getValue();
-                            if (v instanceof Local) {
-                                varSet.add((Local) v);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return varSet;
+    private static void prepareOutputFiles() {
+        prepareDir(OUTDIR);
+
+        for (GraphAnalyzer.Category w : GraphAnalyzer.Category.values())
+            prepareDir(OUTDIR + System.getProperty("file.separator") + w.dirname);
     }
 
-    private static void printPointsToSet(Set ls){
-        soot.PointsToAnalysis pta = Scene.v().getPointsToAnalysis();
-        Iterator i1 = ls.iterator();
-        while (i1.hasNext()) {
-            Local l1 = (Local) i1.next(); //变量
-            System.out.println(l1.getName() + ":");
-            PointsToSet r1 = pta.reachingObjects(l1); //指向集
-            if(r1 instanceof EmptyPointsToSet){
-                System.out.println("    Empty");
-            } else if (r1 instanceof HybridPointsToSet) {
-                HybridPointsToSet hybridPointsToSet = (HybridPointsToSet) r1;
-                hybridPointsToSet.forall(new P2SetVisitor() {
-                    @Override
-                    public void visit(Node n) {
-                        System.out.println("    " + n);
-                    }
-                });
-            } else {
-                System.out.println("    Unknown Type");
-            }
-        }
-        System.out.println();
-    }
-
-    private static void printLocalIntersects(Set ls){
-        soot.PointsToAnalysis pta = Scene.v().getPointsToAnalysis();
-        Iterator i1 = ls.iterator();
-        while (i1.hasNext()) {
-            Local l1 = (Local) i1.next(); //变量
-            PointsToSet r1 = pta.reachingObjects(l1); //指向集
-            if (r1 instanceof HybridPointsToSet) {
-                Iterator i2 = ls.iterator();
-                while (i2.hasNext()) {
-                    Local l2 = (Local) i2.next(); //变量
-                    PointsToSet r2 = pta.reachingObjects(l2); //指向集
-                    if(!l1.equivTo(l2)){
-                        System.out.println("["+l1.getName()+","+l2.getName()+"]\t Container intersect? "+((HybridPointsToSet) r1).pointsToSetEquals(r2));
-                        if(r2 instanceof HybridPointsToSet)
-                            System.out.println("["+l1.getName()+","+l2.getName()+"]\t Container equal? "+(((HybridPointsToSet) r1).pointsToSetHashCode() - ((HybridPointsToSet) r2).pointsToSetHashCode()));
-                    }
-                }
-            }
-            System.out.println();
-        }
-    }
-
-    private static void printPointsToSet(Set ls, SootField f) {
-        soot.PointsToAnalysis pta = Scene.v().getPointsToAnalysis();
-        Iterator i1 = ls.iterator();
-        while (i1.hasNext()) {
-            Local l1 = (Local)i1.next();
-            //怎么判断l1是否存在域f
-            System.out.println(l1.getName() + "." + f.getName() + ":");
-            PointsToSet r1 = pta.reachingObjects(l1,f);
-            if(r1 instanceof DoublePointsToSet){
-                DoublePointsToSet r2 = (DoublePointsToSet)r1;
-                if(r2.isEmpty()){
-                    System.out.println("    Empty");
-                }
-                else {
-                    r2.getOldSet().forall(new P2SetVisitor() {
-                        @Override
-                        public void visit(Node n) {
-                            System.out.println("    " + n);
-                        }
-                    });
-                    r2.getNewSet().forall(new P2SetVisitor() {
-                        @Override
-                        public void visit(Node n) {
-                            System.out.println("    " + n);
-                        }
-                    });
-                }
-            }else if(r1 instanceof EmptyPointsToSet){
-                System.out.println("    Empty");
-            }else {
-                System.out.println("    Unknown Type");
-            }
-        }
-        System.out.println();
+    private static void prepareDir(String name) {
+        File f = new File(name);
+        if (!f.exists()) {
+            if (!f.mkdir())
+                System.out.println("Couldn't create '" + name
+                        + "' dir... quiting...");
+        } else
+            for (File fi : f.listFiles())
+                fi.delete();
     }
 }

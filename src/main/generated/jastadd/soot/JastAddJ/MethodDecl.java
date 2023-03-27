@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
 
+import org.fastcheck.tag.ASTNodeTag;
 import soot.Scene;
 import soot.SootMethod;
 import soot.SootMethodRef;
@@ -453,6 +454,7 @@ public class MethodDecl extends MemberDecl implements Cloneable, SimpleSet, Iter
 		addRuntimeInvisibleParameterAnnotationsAttribute(c);
 		addSourceLevelParameterAnnotationsAttribute(c);
 		getModifiers().addSourceOnlyAnnotations(c);
+		c.add(new ASTNodeTag(this));
 		for (Iterator iter = c.iterator(); iter.hasNext();) {
 			soot.tagkit.Tag tag = (soot.tagkit.Tag) iter.next();
 			sootMethod.addTag(tag);

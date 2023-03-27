@@ -26,7 +26,7 @@ public class Constant extends java.lang.Object {
     static class ConstantInt extends Constant {
       private int value;
       public ConstantInt(int i) { this.value = i; }
-      int intValue() { return value; }
+      public int intValue() { return value; }
       long longValue() { return value; }
       float floatValue() { return value; }
       double doubleValue() { return value; }
@@ -37,7 +37,7 @@ public class Constant extends java.lang.Object {
     static class ConstantLong extends Constant {
       private long value;
       public ConstantLong(long l) { this.value = l; }
-      int intValue() { return (int)value; }
+      public int intValue() { return (int)value; }
       long longValue() { return value; }
       float floatValue() { return value; }
       double doubleValue() { return value; }
@@ -48,7 +48,7 @@ public class Constant extends java.lang.Object {
     static class ConstantFloat extends Constant {
       private float value;
       public ConstantFloat(float f) { this.value = f; }
-      int intValue() { return (int)value; }
+      public int intValue() { return (int)value; }
       long longValue() { return (long)value; }
       float floatValue() { return value; }
       double doubleValue() { return value; }
@@ -59,7 +59,7 @@ public class Constant extends java.lang.Object {
     static class ConstantDouble extends Constant {
       private double value;
       public ConstantDouble(double d) { this.value = d; }
-      int intValue() { return (int)value; }
+      public int intValue() { return (int)value; }
       long longValue() { return (long)value; }
       float floatValue() { return (float)value; }
       double doubleValue() { return value; }
@@ -70,7 +70,7 @@ public class Constant extends java.lang.Object {
     static class ConstantChar extends Constant {
       private char value;
       public ConstantChar(char c) { this.value = c; }
-      int intValue() { return value; }
+      public int intValue() { return value; }
       long longValue() { return value; }
       float floatValue() { return value; }
       double doubleValue() { return value; }
@@ -94,7 +94,7 @@ public class Constant extends java.lang.Object {
 
 
 
-    int intValue() { throw new UnsupportedOperationException(); }
+    public int intValue() { throw new UnsupportedOperationException(); }
 
 
     long longValue() { throw new UnsupportedOperationException(); }

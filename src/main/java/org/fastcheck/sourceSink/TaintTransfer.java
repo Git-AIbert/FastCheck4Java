@@ -1,4 +1,4 @@
-package org.fastcheck;
+package org.fastcheck.sourceSink;
 
 import soot.SootMethod;
 import soot.Type;

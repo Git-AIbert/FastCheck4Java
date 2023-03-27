@@ -6,22 +6,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Options {
+
+    public static final String OUTDIR = "output";
+    static final boolean printallVFG = false;
+    public static boolean genDot = true;
+    public static boolean genHtml = true;
+    public static boolean notToSink = false;
     public static int maxTrackedHeight = 30;
     public static int outputHeightLimit = 10;
     public static boolean simplifyBoolExpr = true;
-    static final boolean printFW = false;
-    public static final List<String> sourceNames;
-    public static final List<String> sinkNames;
-
+    static final boolean printFW = false; //TODO:false
+    public static boolean cleanupPath = true;
     public static String taintConfig = "src/main/resources/taint-config.yml";
-
-    static {
-        sourceNames = new ArrayList<String>();
-        sourceNames.add("<org.testCase.SourceSink: java.lang.String source()>");
-
-        sinkNames = new ArrayList<String>();
-        sinkNames.add("<org.testCase.SourceSink: void sink(java.lang.String)>");
-        sinkNames.add("<org.testCase.SourceSink: void sink(java.lang.String, int)>");
-        sinkNames.add("<org.testCase.SourceSink: void sink(java.lang.String, java.lang.String)>");
-    }
 }

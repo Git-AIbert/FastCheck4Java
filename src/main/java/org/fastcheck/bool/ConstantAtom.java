@@ -34,4 +34,8 @@ public class ConstantAtom extends Terminal {
     public String internalString(BoolExpr e) {
         return name;
     }
+
+    public String longMessage(boolean not){
+        return message(not, -1, null);
+    }
 }

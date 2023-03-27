@@ -1,37 +1,38 @@
-package org.fastcheck;
+package org.fastcheck.sourceSink;
 
 import soot.SootMethod;
+import soot.Type;
 
 import java.util.Objects;
 
-public class Sink {
+public class Source {
     SootMethod method;
-    int index;
+    Type type;
 
-    public Sink(SootMethod method, int index) {
+    public Source(SootMethod method, Type type) {
         this.method = method;
-        this.index = index;
+        this.type = type;
     }
 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
         if (o == null || getClass() != o.getClass()) return false;
-        Sink sink = (Sink) o;
-        return index == sink.index
-                && Objects.equals(method, sink.method)
+        Source source = (Source) o;
+        return Objects.equals(method, source.method)
+                && Objects.equals(type, source.type)
                 ;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(method
-                , index
+                , type
         );
     }
 
     @Override
     public String toString() {
-        return method + "/" + index;
+        return method + "(" + type + ")";
     }
 }

@@ -79,7 +79,7 @@ public class GuardsCFG {
                     if (e.hasEdge(from)) //在第一次迭代后退出时删除测试条件，会导致卫兵条件变弱
                         ci = BoolExpr.TRUE;
                     else //第一次访问from
-                        ci = getDirectGuard(from, i); //计算从from到第i个节点的cond
+                        ci = getDirectGuard(from, i); //计算从from到第i个节点的cond //TODO：找到控制流入和语句后继的规律
                     e.addEdge(from, i); //将from -> i的边加入已访问的边集
                     ci = ci.and(getGuard(succ, e)); //对每条路径的卫兵进行合取
                     e.removeEdge(from, i); //回溯
@@ -101,7 +101,7 @@ public class GuardsCFG {
                 g = BoolExpr.getAtom(n, branch);
             }
 
-//            if (g.isTestLikeNull(slice, def, false)) //判断g是否是对null的结果为false的测试
+//            if (g.isTestLikeNull(slice, def, false)) //判断g是否是对null的结果为false的测试 TODO：
 //                g = BoolExpr.FALSE;
 //
 //            if (g.isTestLikeNull(slice, def, true)) //判断g是否是对null的结果为true的测试

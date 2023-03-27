@@ -1,4 +1,4 @@
-package org.fastcheck;
+package org.fastcheck.sourceSink;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.ObjectCodec;
@@ -19,36 +19,17 @@ import org.slf4j.LoggerFactory;
 import soot.Scene;
 import soot.SootMethod;
 import soot.Type;
-import soot.jimple.Stmt;
 
 public class TaintConfig {
     private static final Logger logger = LoggerFactory.getLogger(TaintConfig.class);
 
-    /**
-     * Set of sources.
-     */
-    private final Set<Source> sources;
-
     private final Map<SootMethod, Set<Source>> method2Source;
 
-    /**
-     * Set of sinks.
-     */
-    private final Set<Sink> sinks;
-
     private final Map<SootMethod, Set<Sink>> method2Sink;
-
-    /**
-     * Set of taint transfers;
-     */
-    private final Set<TaintTransfer> transfers;
 
     private final Map<SootMethod, Set<TaintTransfer>> method2Transfer;
 
     private TaintConfig(Set<Source> sources, Set<Sink> sinks, Set<TaintTransfer> transfers) {
-        this.sources = sources;
-        this.sinks = sinks;
-        this.transfers = transfers;
         this.method2Source = new HashMap<>();
         this.method2Sink = new HashMap<>();
         this.method2Transfer = new HashMap<>();
@@ -81,7 +62,7 @@ public class TaintConfig {
         }
     }
 
-    static TaintConfig readConfig(String path/*, ClassHierarchy hierarchy, TypeSystem typeSystem*/) throws Exception {
+    public static TaintConfig readConfig(String path/*, ClassHierarchy hierarchy, TypeSystem typeSystem*/) throws Exception {
         File file = new File(path);
         ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
         SimpleModule module = new SimpleModule();
@@ -128,16 +109,17 @@ public class TaintConfig {
                 Set<Source> sources = new HashSet<>(arrayNode.size());
                 for (JsonNode elem : arrayNode) {
                     String methodSig = elem.get("method").asText();
-//                    SootMethod method = hierarchy.getMethod(methodSig);
-                    SootMethod method = Scene.v().getMethod(methodSig);
-                    if (method != null) {
-                        // if the method (given in config file) is absent in
-                        // the class hierarchy, just ignore it.
-//                        Type type = typeSystem.getType(elem.get("type").asText());
-                        Type type = Scene.v().getType(elem.get("type").asText());
-                        sources.add(new Source(method, type));
-                    } else {
-                        logger.warn("Cannot find source method '{}'", methodSig);
+                    if(Scene.v().containsMethod(methodSig)){
+//                        SootMethod method = hierarchy.getMethod(methodSig);
+                        SootMethod method = Scene.v().getMethod(methodSig);
+                        if (method != null) {
+                            // if the method (given in config file) is absent in
+                            // the class hierarchy, just ignore it.
+                            Type type = Scene.v().getType(elem.get("type").asText());
+                            sources.add(new Source(method, type));
+                        } else {
+                            logger.warn("Cannot find source method '{}'", methodSig);
+                        }
                     }
                 }
                 return Collections.unmodifiableSet(sources);
@@ -160,15 +142,17 @@ public class TaintConfig {
                 Set<Sink> sinks = new HashSet<>(arrayNode.size());
                 for (JsonNode elem : arrayNode) {
                     String methodSig = elem.get("method").asText();
-//                    SootMethod method = hierarchy.getMethod(methodSig);
-                    SootMethod method = Scene.v().getMethod(methodSig);
-                    if (method != null) {
-                        // if the method (given in config file) is absent in
-                        // the class hierarchy, just ignore it.
-                        int index = elem.get("index").asInt();
-                        sinks.add(new Sink(method, index));
-                    } else {
-                        logger.warn("Cannot find sink method '{}'", methodSig);
+                    if(Scene.v().containsMethod(methodSig)){
+    //                    SootMethod method = hierarchy.getMethod(methodSig);
+                        SootMethod method = Scene.v().getMethod(methodSig);
+                        if (method != null) {
+                            // if the method (given in config file) is absent in
+                            // the class hierarchy, just ignore it.
+                            int index = elem.get("index").asInt();
+                            sinks.add(new Sink(method, index));
+                        } else {
+                            logger.warn("Cannot find sink method '{}'", methodSig);
+                        }
                     }
                 }
                 return Collections.unmodifiableSet(sinks);
@@ -191,18 +175,20 @@ public class TaintConfig {
                 Set<TaintTransfer> transfers = new HashSet<>(arrayNode.size());
                 for (JsonNode elem : arrayNode) {
                     String methodSig = elem.get("method").asText();
-//                    SootMethod method = hierarchy.getMethod(methodSig);
-                    SootMethod method = Scene.v().getMethod(methodSig);
-                    if (method != null) {
-                        // if the method (given in config file) is absent in
-                        // the class hierarchy, just ignore it.
-                        int from = TaintTransfer.toInt(elem.get("from").asText());
-                        int to = TaintTransfer.toInt(elem.get("to").asText());
-//                        Type type = typeSystem.getType(elem.get("type").asText());
-                        Type type = Scene.v().getType(elem.get("type").asText());
-                        transfers.add(new TaintTransfer(method, from, to, type));
-                    } else {
-                        logger.warn("Cannot find taint-transfer method '{}'", methodSig);
+                    if(Scene.v().containsMethod(methodSig)){
+    //                    SootMethod method = hierarchy.getMethod(methodSig);
+                        SootMethod method = Scene.v().getMethod(methodSig);
+                        if (method != null) {
+                            // if the method (given in config file) is absent in
+                            // the class hierarchy, just ignore it.
+                            int from = TaintTransfer.toInt(elem.get("from").asText());
+                            int to = TaintTransfer.toInt(elem.get("to").asText());
+    //                        Type type = typeSystem.getType(elem.get("type").asText());
+                            Type type = Scene.v().getType(elem.get("type").asText());
+                            transfers.add(new TaintTransfer(method, from, to, type));
+                        } else {
+                            logger.warn("Cannot find taint-transfer method '{}'", methodSig);
+                        }
                     }
                 }
                 return Collections.unmodifiableSet(transfers);
@@ -223,6 +209,17 @@ public class TaintConfig {
 
     public boolean isSinkMethod(SootMethod method){
         return method2Sink.containsKey(method);
+    }
+
+    public boolean isSink(SootMethod method, int index){
+        if(method2Sink.containsKey(method)){
+            Set<Sink> sinkSet = method2Sink.get(method);
+            for (Sink sink : sinkSet) {
+                if(sink.index == index)
+                    return true;
+            }
+        }
+        return false;
     }
 
     public Set<Sink> getSinks(SootMethod method){

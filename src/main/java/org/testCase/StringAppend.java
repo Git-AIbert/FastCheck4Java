@@ -20,6 +20,7 @@ class StringAppend {
         sb.append("abc");
         sb.append(taint);
         sb.append("xyz");
+//        StringBuffer sb2 = sb;
         String s = sb.toString();
         SourceSink.sink(s); // taint
     }
