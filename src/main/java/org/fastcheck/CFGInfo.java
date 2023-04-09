@@ -5,9 +5,7 @@ import org.fastcheck.util.TwoLevelMap;
 import soot.SootMethod;
 import soot.Unit;
 import soot.Value;
-import soot.jimple.IdentityStmt;
-import soot.jimple.ReturnStmt;
-import soot.jimple.Stmt;
+import soot.jimple.*;
 import soot.toolkits.graph.BriefUnitGraph;
 
 import java.util.ArrayList;
@@ -15,6 +13,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class CFGInfo {
+
+    public static final int THIS = -1;
     Map<SootMethod, BriefUnitGraph> cfgs = new HashMap<>();
     TwoLevelMap<SootMethod, Value, IdentityStmt> identityStmts = new TwoLevelMap<>();
     Map<SootMethod, ArrayList<ReturnStmt>> method2Rets = new HashMap<>();
@@ -68,6 +68,23 @@ public class CFGInfo {
 
     public ArrayList<IdentityStmt> getIdentityStmts(SootMethod method){
         return method2Ids.get(method);
+    }
+
+    public IdentityStmt getIdentityStmt(SootMethod method, int index) throws Exception { //-1表示this，自然数表示下标
+        if(index == -1){
+            for (IdentityStmt identityStmt : method2Ids.get(method)) {
+                if(identityStmt.getRightOp() instanceof ThisRef)
+                    return identityStmt;
+            }
+        }
+        for (IdentityStmt identityStmt : method2Ids.get(method)) {
+            Value rightOp = identityStmt.getRightOp();
+            if(rightOp instanceof ParameterRef && ((ParameterRef) rightOp).getIndex() == index){
+                return identityStmt;
+            }
+        }
+
+        throw new Exception("未找到对应形参");
     }
 
     public IdentityStmt getIdentityStmt(SootMethod method, Value value){

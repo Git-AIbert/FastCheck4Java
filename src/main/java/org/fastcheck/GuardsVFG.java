@@ -63,7 +63,7 @@ public class GuardsVFG {
             g = BoolExpr.TRUE;
             if (!start.isSink())
                 System.out.println(" >>>> VFGGuards: WARNING" );
-            Main.consumers.add(start.getMethod()); //sink（包括producer的返回节点）所在的函数均为consumer
+            FastCheck.consumers.add(start.getMethod()); //sink（包括producer的返回节点）所在的函数均为consumer
         }
         return g;
     }

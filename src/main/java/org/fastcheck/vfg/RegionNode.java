@@ -40,6 +40,10 @@ public class RegionNode extends VFGNode{
         return rep;
     }
 
+    public Map<SootMethod, Set<Stmt>> getwhere(){
+        return where;
+    }
+
     @Override
     public <I, O> O accept(VFGNodeVisitor<I, O> v, I in) {
         return v.visit(this, in);

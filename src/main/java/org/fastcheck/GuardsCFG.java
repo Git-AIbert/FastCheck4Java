@@ -34,7 +34,7 @@ public class GuardsCFG {
         def = value;
         end = cEnd;
         method = m;
-        cfg = Main.cfgInfo.getCFG(method);
+        cfg = FastCheck.cfgInfo.getCFG(method);
         slice = s;
         indexer = new Indexer<Unit>(m.getActiveBody().getUnits()); //将节点索引化
 //        exitNode = m.getCFG().exitNode;
@@ -52,7 +52,7 @@ public class GuardsCFG {
         assert defValue == null || defValue == value; //start未对任何表达式进行写入 或 对e进行了写入
         if (start == end) { // x = x; 有自环边，需要让start等于其唯一后继，避免计算cg时 from = end
             assert defValue != null;
-            List<Unit> succs = Main.cfgInfo.getCFG(method).getSuccsOf(start);
+            List<Unit> succs = FastCheck.cfgInfo.getCFG(method).getSuccsOf(start);
             assert succs.size() == 1;
             start = (Stmt)succs.get(0);
         }

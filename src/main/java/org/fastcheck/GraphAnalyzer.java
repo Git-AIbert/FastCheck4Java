@@ -1,6 +1,7 @@
 package org.fastcheck;
 
 import org.fastcheck.bool.*;
+import org.fastcheck.sourceSink.EasyTaintConfig;
 import org.fastcheck.util.BDDExpr;
 import org.fastcheck.util.Pair;
 import org.fastcheck.vfg.SinkLikeNode;
@@ -13,7 +14,9 @@ import soot.jimple.SwitchStmt;
 import java.util.*;
 
 public class GraphAnalyzer {
-    static VFGraph graph = null;
+    VFGraph graph;
+
+    int[] counts = new int[4];
 
     public enum Category {
 
@@ -49,18 +52,23 @@ public class GraphAnalyzer {
 
     static Set<Stmt> analyzed = new HashSet<Stmt>(); //已经放入sites中的分配器调用点
 
-    public static void findAndPrintLeaks(VFGraph vfg) throws Exception {
+    public GraphAnalyzer(){
+    }
+
+    public int[] getCounts() {
+        return counts;
+    }
+
+    public void findAndPrintLeaks(VFGraph vfg) throws Exception {
         graph = vfg;
 
-        for (SootClass sc :Scene.v().getApplicationClasses()){
-            for (SootMethod method : sc.getMethods()) {
-                if (!VFGraph.isSource(method)) //如果fun 不是init函数 且 不是已经声明的source
-                    for (Unit unit : method.getActiveBody().getUnits()){ //遍历函数中的CFG节点
-                        Stmt stmt = (Stmt) unit;
-                        if (VFGraph.isSourceCall(stmt)) //如果节点n是 已经声明的source
-                            sites.add(new Pair<SootMethod, Stmt>(method, stmt)); //添加到sites中
-                    }
-            }
+        for (SootMethod method : FastCheck.reachableMethods) {
+            if (!graph.isSource(method)) //如果fun 不是init函数 且 不是已经声明的source
+                for (Unit unit : method.getActiveBody().getUnits()){ //遍历函数中的CFG节点
+                    Stmt stmt = (Stmt) unit;
+                    if (graph.isSourceCall(stmt)) //如果节点n是 已经声明的source
+                        sites.add(new Pair<SootMethod, Stmt>(method, stmt)); //添加到sites中
+                }
         }
 
         for (int i = 1; !sites.isEmpty(); i++) {
@@ -69,7 +77,7 @@ public class GraphAnalyzer {
         }
     }
 
-    private static void analyzeSource(int id, SootMethod method, Stmt site) throws Exception {
+    private void analyzeSource(int id, SootMethod method, Stmt site) throws Exception {
         Value val = VFGraph.getDefValue(site);
         VFGNode source = null;
 
@@ -79,7 +87,7 @@ public class GraphAnalyzer {
             source = graph.getRegion(val, site, method);
         }
 
-        Slice s = new Slice(id, method, source, site); //不带卫兵的可达性检测
+        Slice s = new Slice(id, method, source, site, graph.easyTaintConfig); //不带卫兵的可达性检测
 
         Map<SinkLikeNode, BoolExpr> condToSinks = new HashMap<SinkLikeNode, BoolExpr>();
 
@@ -128,6 +136,7 @@ public class GraphAnalyzer {
 
         //输出分类描述
         System.out.println(s.kind.description);
+        counts[s.kind.index]++;
 
         //如果存在解，输出解的描述
         if(sol != null && !sol.isEmpty()){
@@ -139,19 +148,20 @@ public class GraphAnalyzer {
             System.out.println();
             //输出原子对应的CFG语句
             for (BoolExpr boolExpr : sol) {
-                while(boolExpr instanceof Not){
-                    Not not = (Not) boolExpr;
-                    boolExpr = not.base;
-                }
-                assert boolExpr instanceof Atom;
-                Atom atom = (Atom)boolExpr;
-                System.out.println(boolExpr + " :" + atom.cond.toString() + " [" + atom.val + "]");
+                System.out.println(boolExpr.longMessage(false));
+//                while(boolExpr instanceof Not){
+//                    Not not = (Not) boolExpr;
+//                    boolExpr = not.base;
+//                }
+//                assert boolExpr instanceof Atom;
+//                Atom atom = (Atom)boolExpr;
+//                System.out.println(boolExpr + " :" + atom.cond.toString() + " [" + atom.val + "]");
             }
         }
 
         if(Options.genDot || Options.genHtml){
             Set<Atom> alltests = new HashSet<Atom>();
-            PrintDot.printDot(s, alltests);
+            PrintDot.printDot(graph, s, alltests);
             PrintDot.generatePNG(s);
             if(Options.genHtml){
                 PrintHtml.printHtml(s, sol, null, alltests, Options.genDot);

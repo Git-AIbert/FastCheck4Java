@@ -1,20 +1,14 @@
 package org.fastcheck.bool;
 
-import org.fastcheck.Code;
-import org.fastcheck.Main;
+import org.fastcheck.FastCheck;
 import org.fastcheck.Options;
 import org.fastcheck.PrintDot;
-import org.fastcheck.tag.ASTNodeTag;
 import org.fastcheck.tag.SwitchTag;
 import org.fastcheck.util.BDDExpr;
-import soot.JastAddJ.Case;
 import soot.JastAddJ.ConstCase;
-import soot.JastAddJ.DefaultCase;
 import soot.jimple.IfStmt;
 import soot.jimple.Stmt;
 import soot.jimple.SwitchStmt;
-import soot.jimple.internal.JLookupSwitchStmt;
-import soot.jimple.internal.JTableSwitchStmt;
 
 import java.util.*;
 
@@ -169,7 +163,7 @@ public abstract class BoolExpr {
                 SwitchStmt switchStmt = (SwitchStmt) cond;
                 message = switchStmt.getKey().toString();
 
-                SwitchTag switchTag = Main.getSwitchTag(switchStmt);
+                SwitchTag switchTag = FastCheck.getSwitchTag(switchStmt);
 
                 if(switchTag.isDefault(branch)){
                     message = "[case " + message + " = default]";

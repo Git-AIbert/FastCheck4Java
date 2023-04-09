@@ -1,5 +1,6 @@
 package org.fastcheck;
 
+import org.fastcheck.sourceSink.EasyTaintConfig;
 import org.fastcheck.util.Pair;
 import org.fastcheck.util.TwoLevelMap;
 import org.fastcheck.vfg.*;
@@ -19,14 +20,16 @@ public class Slice {
     Set<RegionNode> regions = new HashSet<RegionNode>();
     Set<SinkLikeNode> sinks = new HashSet<SinkLikeNode>();
     GraphAnalyzer.Category kind;
+    EasyTaintConfig easyTaintConfig;
 
 
-    public Slice(int i, SootMethod m, VFGNode s, Stmt site){
+    public Slice(int i, SootMethod m, VFGNode s, Stmt site, EasyTaintConfig easyTaintConfig){
         id = i;
         source = s;
         method = m;
         sourceSite = site;
         nodes.add(s);
+        this.easyTaintConfig = easyTaintConfig;
 
         forwardTraversal();
         backwardTraversal();
@@ -56,10 +59,10 @@ public class Slice {
             }
             if (!producer) { //注册该切片为method中的producers
                 producer = true;
-                Set<Slice> ls = Main.producers.get(method);
+                Set<Slice> ls = FastCheck.producers.get(method);
                 if (ls == null) {
                     ls = new HashSet<Slice>();
-                    Main.producers.put(method, ls);
+                    FastCheck.producers.put(method, ls);
                 }
                 ls.add(this);
             }
@@ -97,7 +100,7 @@ public class Slice {
                 }
                 regions.add((RegionNode) n);
             } else if (reachesRegion() || n instanceof AssignNode || n instanceof ParamAtEntry ||
-                    (n instanceof ParamAtCall && Main.taintConfig.isTransferMethod(n.getCFGNode().getInvokeExpr().getMethod()))) {
+                    (n instanceof ParamAtCall && ((ParamAtCall) n).isWrapper())) {
                 for (VFGNode s : n.succs) {
                     assert s != null;
                     worklist.push(new Pair<VFGNode, VFGNode>(s, src));

@@ -2,11 +2,11 @@ package org.fastcheck;
 
 
 public class Code {
-    public static final String SINK_COLOR = "#30FF30";
-    public static final String SRC_COLOR = "#FF3030";
-    public static final String TEST_COLOR = "Orange";
-    public static final String STAT_COLOR = "blue";
-    public static final String LINE_COLOR = "#666666"; //行号颜色
+    public static final String SINK_COLOR = "\"red\""; //红色
+    public static final String SRC_COLOR = "\"blue\""; //蓝色
+    public static final String TEST_COLOR = "\"orange\""; //橘色
+    public static final String STAT_COLOR = "\"#A52A2A\""; //棕色
+    public static final String LINE_COLOR = "\"#666666\""; //行号颜色
     public static final int INITIAL = 0;
     public static final int STAT = 1;
     public static final int TEST = 2;
@@ -59,7 +59,7 @@ public class Code {
     public String format(){
         StringBuilder sb = new StringBuilder(code);
         if(level != INITIAL){
-            sb.insert(0, "<font color=\"" + colors[level] + "\">");
+            sb.insert(0, "<font color=" + colors[level] + ">");
             sb.append("</font>");
             if(bold[level]){
                 sb.insert(0, "<b>");
@@ -71,7 +71,7 @@ public class Code {
             return String.format("<div style='background-color:%s;'><b> %3d: </b>  %s</div>",
                     "#f0f0f0", line, sb);
         } else {
-            return String.format("<font color=\"%s\"> %3d: </font>  %s\n",
+            return String.format("<font color=%s> %3d: </font>  %s\n",
                     Code.LINE_COLOR, line, sb);
         }
     }

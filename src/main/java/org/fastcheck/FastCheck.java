@@ -1,11 +1,12 @@
 package org.fastcheck;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.*;
 import java.util.List;
 
-import org.fastcheck.analysis.ReachingDefAnalysis;
-import org.fastcheck.sourceSink.TaintConfig;
+import org.fastcheck.sourceSink.EasyTaintConfig;
+import org.fastcheck.sourceSink.EasyTaintWrapper;
 import org.fastcheck.tag.ASTNodeTag;
 import org.fastcheck.tag.MethodTag;
 import org.fastcheck.tag.SwitchTag;
@@ -13,12 +14,13 @@ import org.fastcheck.vfg.VFGraph;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import soot.*;
-import soot.Body;
 import soot.JastAddJ.*;
 import soot.jimple.infoflow.entryPointCreators.DefaultEntryPointCreator;
 import soot.jimple.infoflow.entryPointCreators.IEntryPointCreator;
 import soot.jimple.spark.SparkTransformer;
+import soot.jimple.toolkits.callgraph.CallGraph;
 import soot.options.Options;
+import soot.options.SparkOptions;
 import soot.tagkit.SourceFileTag;
 import soot.tagkit.SourceLnPosTag;
 import soot.toolkits.graph.BriefUnitGraph;
@@ -26,77 +28,90 @@ import soot.toolkits.graph.BriefUnitGraph;
 import static org.fastcheck.Options.OUTDIR;
 
 
-public class Main {
+public class FastCheck {
     protected final Logger logger = LoggerFactory.getLogger(getClass());
-    protected static String appPath = "src/main/java";
 //    protected static String appPath = "target/classes";
-    protected static String libPath = System.getProperty("java.home") + File.separator + "lib" + File.separator + "rt.jar";
 
-    protected static String classname = "org.testCase.CallTaint";
-
-    protected static List<String> entryPoints = new ArrayList<String>();
-    protected static final String entry_point = "<"+classname+": void main(java.lang.String[])>";
-
-    public static TaintConfig taintConfig;
-//    public static FastSourceSinkManager sourceSinkManager;
-    static ReachingDefAnalysis reachDef;
-    static VFGraph graph;
-    public static CFGInfo cfgInfo;
+    EasyTaintConfig easyTaintConfig;
+    EasyTaintWrapper easyTaintWrapper;
+    public static Set<SootMethod> reachableMethods = new HashSet<>();
+    public static CFGInfo cfgInfo = new CFGInfo();
+    VFGraph graph;
+    GraphAnalyzer analyzer;
 
     static Map<SootMethod, Set<Slice>> producers = new HashMap<SootMethod, Set<Slice>>();
     static Set<SootMethod> consumers = new HashSet<SootMethod>();
 
-    protected SootMethod dummyMainMethod;
-    protected Collection<SootMethod> additionalEntryPointMethods;
 
+    public static void main(String[] args) throws Exception {
+        String appPath = "src/main/java";
+        String libPath = System.getProperty("java.home") + File.separator + "lib" + File.separator + "rt.jar";
+        List<String> entryPoints = new ArrayList<String>();
+        entryPoints.add("<org.testCase.ArrayTaint: void main(java.lang.String[])>");
+        List<String> sources = new ArrayList<>();
+        sources.add("<org.testCase.SourceSink: java.lang.String source()>");
+        sources.add("<org.testCase.SourceSink: java.lang.String sourceAndSink(java.lang.String,java.lang.String)>");
+        List<String> sinks = new ArrayList<>();
+        sinks.add("<org.testCase.SourceSink: void sink(java.lang.String)>");
+        sinks.add("<org.testCase.SourceSink: void sink(java.lang.String,int)>");
+        sinks.add("<org.testCase.SourceSink: void sink(java.lang.String,java.lang.String)>");
+        sinks.add("<org.testCase.SourceSink: java.lang.String sourceAndSink(java.lang.String,java.lang.String)>");
 
-    static {
-        entryPoints.add(entry_point);
+        FastCheck fastCheck = new FastCheck();
+        fastCheck.run(appPath, libPath, entryPoints, sources, sinks);
     }
 
-    static public void main(String[] args) throws Exception {
-        Main main = new Main();
-        main.run();
+    public FastCheck() {
+        this(true);
     }
 
-    public void run() throws Exception {
-        //入口点
-        IEntryPointCreator entryPointCreator = new DefaultEntryPointCreator(entryPoints);
-//        ISourceSinkManager sourcesSinks = new DefaultSourceSinkManager(org.fastcheck.Options.sourceNames, org.fastcheck.Options.sinkNames);
-        //源汇点管理器
-//        sourceSinkManager = new FastSourceSinkManager(org.fastcheck.Options.sourceNames, org.fastcheck.Options.sinkNames);
+    public FastCheck(boolean useTaintWrapper) {
+        if(useTaintWrapper){
+            try {
+                this.easyTaintWrapper = EasyTaintWrapper.getDefault();
+            } catch (IOException e) {
+                System.err.println("Could not initialized Taintwrapper:");
+                e.printStackTrace();
+            }
+        }
+    }
+
+    public void run(String appPath, String libPath, List<String> entryPoints, List<String> sources, List<String> sinks) throws Exception {
+        this.run(appPath, libPath, new DefaultEntryPointCreator(entryPoints), new EasyTaintConfig(sources, sinks));
+    }
+
+    public void run(String appPath, String libPath, IEntryPointCreator entryPointCreator, EasyTaintConfig taintConfig) throws Exception {
 
         //初始化soot
         initializeSoot(appPath, libPath, entryPointCreator.getRequiredClasses());
-        taintConfig = TaintConfig.readConfig(org.fastcheck.Options.taintConfig);
-        //管理器初始化
-//        sourceSinkManager.initialize();
+        SootMethod dummyMainMethod = entryPointCreator.createDummyMain();
+//        Collection<SootMethod> additionalEntryPointMethods = entryPointCreator.getAdditionalMethods();
+        Scene.v().setEntryPoints(Collections.singletonList(dummyMainMethod));
+        //污点配置
+        this.easyTaintConfig = taintConfig;
+//        taintConfig = TaintConfig.readConfig(org.fastcheck.Options.taintConfig);
         //指针分析
         setSparkPointsToAnalysis();
-        //实例化VFG图
-        graph = new VFGraph();
-        cfgInfo = new CFGInfo();
+        //计算CFG
+        computeCFG();
         //找到函数以及语句的源文件位置
         addMethodTag();
         //为Stmt添加Tag
         addStmtTag();
-        //保存CFG
-        computeCFG();
         //构造值流图
-        constructUnguardedGraph();
+        graph = new VFGraph(easyTaintConfig, easyTaintWrapper);
+        graph.constructUnguardedGraph();
         //准备输出目录
         prepareOutputFiles();
         //对值流图进行分析
-        GraphAnalyzer.findAndPrintLeaks(graph);
+        analyzer = new GraphAnalyzer();
+        analyzer.findAndPrintLeaks(graph);
         //输出值流图
         PrintDot.printFullDot(graph);
+    }
 
-
-        this.dummyMainMethod = entryPointCreator.createDummyMain();
-        this.additionalEntryPointMethods = entryPointCreator.getAdditionalMethods();
-        Scene.v().setEntryPoints(Collections.singletonList(dummyMainMethod)); //将虚拟主函数设置为为scene的入口点
-
-//        runAnalysis(sourcesSinks, null);
+    public int[] getCounts(){
+        return analyzer.getCounts();
     }
 
     protected void initializeSoot(String appPath, String libPath, Collection<String> classes) {
@@ -165,15 +180,15 @@ public class Main {
 //        opt.put("ignore-types","false");
 //        opt.put("force-gc","false");
 //        opt.put("pre-jimplify","false");
-//        opt.put("vta","false");
-//        opt.put("rta","false");
+        opt.put("vta","true");
+//        opt.put("rta","true");
 //        opt.put("field-based","false");
-//        opt.put("types-for-sites","false");
+//        opt.put("types-for-sites","true");
 //        opt.put("merge-stringbuffer","true");
 //        opt.put("string-constants","false");
 //        opt.put("simulate-natives","true");
 //        opt.put("simplify-offline","false");
-//        opt.put("simplify-sccs","false");
+//        opt.put("simplify-sccs","true");
 //        opt.put("ignore-types-for-sccs","false");
 //        opt.put("dump-html","false");
 //        opt.put("dump-pag","false");
@@ -190,6 +205,28 @@ public class Main {
         System.out.println("[spark] Done!");
     }
 
+    void computeCFG(){
+        Collection<SootClass> app = Scene.v().getApplicationClasses();
+        CallGraph callGraph = Scene.v().getCallGraph();
+        for (SootClass sc : app) {
+            for (SootMethod method : sc.getMethods()) {
+                if(callGraph.edgesInto(method).hasNext()
+                    /*&& !easyTaintConfig.isTransferMethod(method) && !easyTaintConfig.isSinkMethod(method) &&
+                    easyTaintWrapper.getMethodWrapType(method) == EasyTaintWrapper.MethodWrapType.NotRegistered*/){
+                    reachableMethods.add(method);
+                }
+            }
+        }
+        for (SootMethod method : reachableMethods) {
+            //生成控制流图
+            BriefUnitGraph cfg = cfgInfo.getCFG(method);
+            if(cfg == null){
+                cfg = new BriefUnitGraph(method.retrieveActiveBody());
+                cfgInfo.addCFG(method, cfg);
+            }
+        }
+    }
+
     private static void addMethodTag(){
         Program program = SootResolver.v().getProgram();
         int numCompilationUnit = program.getNumCompilationUnit();
@@ -198,70 +235,72 @@ public class Main {
             for (TypeDecl typeDecl : compilationUnit.getTypeDeclList()) {
                 if(typeDecl instanceof ClassDecl){ //类定义 TODO：不清楚是否适用于内部类
                     ClassDecl classDecl = (ClassDecl) typeDecl;
-                    SootClass sootClass = classDecl.getSootClassDecl();
-
-                    SourceFileTag sourceFileTag = (SourceFileTag) sootClass.getTag(SourceFileTag.NAME);
-
-                    for (BodyDecl bodyDecl : classDecl.getBodyDecls()) {
-                        if(bodyDecl instanceof MethodDecl){ //函数定义
-                            MethodDecl methodDecl = (MethodDecl) bodyDecl;
-                            SootMethod sootMethod = methodDecl.sootMethod;
-
-                            int start = methodDecl.getStart();
-                            int end = methodDecl.getEnd();
-
-                            int startLine = CompilationUnit.getLine(start);
-                            int startCol = CompilationUnit.getColumn(start);
-                            int endLine = CompilationUnit.getLine(end);
-                            int endCol = CompilationUnit.getColumn(end);
-
-                            sootMethod.addTag(sourceFileTag); //函数所在源文件
-                            sootMethod.addTag(new SourceLnPosTag(startLine, endLine, startCol, endCol)); //函数在源文件中的位置
-                        }
-                    }
+                    addMethodTag(classDecl);
                 }
             }
         }
     }
 
-    static void computeCFG(){
-        Collection<SootClass> app = Scene.v().getApplicationClasses();
-        for (SootClass sc : app) {
-            for (SootMethod method : sc.getMethods()) {
-                //生成控制流图
-                Body activeBody = method.retrieveActiveBody(); //获取函数体
-                BriefUnitGraph cfg = new BriefUnitGraph(activeBody); //创建控制流图
-                cfgInfo.addCFG(method, cfg);
+    public static void addMethodTag(ClassDecl classDecl){
+        SootClass sootClass = classDecl.getSootClassDecl();
+
+        SourceFileTag sourceFileTag = (SourceFileTag) sootClass.getTag(SourceFileTag.NAME);
+
+        SootMethod clinit = sootClass.getMethodByNameUnsafe("<clinit>");
+        if(clinit != null && clinit.hasActiveBody())
+            for (Unit unit : clinit.getActiveBody().getUnits()) {
+                soot.jimple.Stmt stmt = (soot.jimple.Stmt) unit;
+                stmt.addTag(sourceFileTag);
+            }
+
+        for (BodyDecl bodyDecl : classDecl.getBodyDecls()) {
+            SootMethod sootMethod = null;
+            int start = -1, end = -1;
+            /*if(bodyDecl instanceof FieldDeclaration){
+                FieldDeclaration fieldDeclaration = (FieldDeclaration) bodyDecl;
+                if(fieldDeclaration.isStatic()){ //对应静态初始化器<clinit>中的函数
+                    SootMethod clinit = sootClass.getMethodByName("<clinit>");
+                    if(!clinit.hasActiveBody()) continue;
+                    for (Unit unit : clinit.getActiveBody().getUnits()) {
+                        soot.jimple.Stmt stmt = (soot.jimple.Stmt) unit;
+                        stmt.addTag(sourceFileTag);//找到其对应的文件路径
+                    }
+                }
+            } else */if(bodyDecl instanceof MethodDecl) { //函数定义
+                MethodDecl methodDecl = (MethodDecl) bodyDecl;
+                sootMethod = methodDecl.sootMethod;
+                start = methodDecl.getStart();
+                end = methodDecl.getEnd();
+            } else if(bodyDecl instanceof ConstructorDecl){
+                ConstructorDecl constructorDecl = (ConstructorDecl) bodyDecl;
+                sootMethod = constructorDecl.sootMethod;
+                start = constructorDecl.getStart();
+                end = constructorDecl.getEnd();
+            }
+            if(sootMethod == null)
+                continue;
+
+            int startLine = CompilationUnit.getLine(start);
+            int startCol = CompilationUnit.getColumn(start);
+            int endLine = CompilationUnit.getLine(end);
+            int endCol = CompilationUnit.getColumn(end);
+
+            sootMethod.addTag(sourceFileTag); //函数所在源文件
+            sootMethod.addTag(new SourceLnPosTag(startLine, endLine, startCol, endCol)); //函数在源文件中的位置
+        }
+
+        for (Object nestedType : classDecl.nestedTypes()) {
+            if(nestedType instanceof ClassDecl){ //获取内部类
+                addMethodTag((ClassDecl)nestedType);
             }
         }
     }
 
     static void addStmtTag(){
-        Collection<SootClass> app = Scene.v().getApplicationClasses();
-        for (SootClass sc : app) {
-            for (SootMethod method : sc.getMethods()) {
-                //为每个stmt添加methodTag
-                for (Unit unit : method.retrieveActiveBody().getUnits()) {
-                    unit.addTag(new MethodTag(method));
-                }
-            }
-        }
-    }
-
-    private static void constructUnguardedGraph() throws Exception {
-        Collection<SootClass> app = Scene.v().getApplicationClasses();
-        for (SootClass sc : app) {
-            for (SootMethod method : sc.getMethods()) {
-                //生成控制流图
-                BriefUnitGraph cfg = cfgInfo.getCFG(method);
-                if(cfg == null){
-                    cfg = new BriefUnitGraph(method.retrieveActiveBody());
-                    cfgInfo.addCFG(method, cfg);
-                }
-                //到达定义分析
-                reachDef = new ReachingDefAnalysis(cfg);
-                //构造方法method的值流图
-                graph.addMethodDependences(method, reachDef);
+        for( SootMethod method : reachableMethods){
+            //为每个stmt添加methodTag
+            for (Unit unit : method.retrieveActiveBody().getUnits()) {
+                unit.addTag(new MethodTag(method));
             }
         }
     }

@@ -6,12 +6,14 @@ import soot.jimple.Stmt;
 
 public class ParamAtCall extends VFGNode{
     Stmt call;
-    public Value arg;
+    private Value arg;
+    public boolean isWrapper;
 
-    ParamAtCall(Stmt stmt, Value value, SootMethod m) {
+    ParamAtCall(Stmt stmt, Value value, SootMethod m, boolean isWrapper) {
         super(m);
         call = stmt;
         arg = value;
+        this.isWrapper = isWrapper;
     }
 
     @Override
@@ -21,6 +23,10 @@ public class ParamAtCall extends VFGNode{
 
     public Value getArg(){
         return arg;
+    }
+
+    public boolean isWrapper() {
+        return isWrapper;
     }
 
     @Override

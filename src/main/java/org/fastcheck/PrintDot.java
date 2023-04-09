@@ -4,21 +4,22 @@ import org.fastcheck.bool.Atom;
 import org.fastcheck.bool.BoolExpr;
 import org.fastcheck.tag.MethodTag;
 import org.fastcheck.vfg.*;
-import soot.Scene;
 import soot.SootClass;
+import soot.SootMethod;
 import soot.Value;
 import soot.jimple.Stmt;
 import soot.tagkit.SourceFileTag;
-import soot.tagkit.Tag;
 
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Set;
 
 public class PrintDot {
 
+    /* 打印整个VFG */
     public static void printFullDot(VFGraph graph) {
         /* printing */
         String fname = Options.OUTDIR + "/graph"; //文件路径（不带后缀）
@@ -29,10 +30,10 @@ public class PrintDot {
             ps.println("  graph[center = true];");
 
             for (VFGNode n : graph.nodes.threeFinalValues()){
-                PrintDot.printDot(ps, null, n, null);
+                printDot(graph, ps, null, n, null);
             }
             for (VFGNode n : graph.regions.values()){
-                PrintDot.printDot(ps, null, n, null);
+                printDot(graph, ps, null, n, null);
             }
 
 
@@ -44,7 +45,8 @@ public class PrintDot {
         }
     }
 
-    static void printDot(Slice s, Set<Atom> alltests){
+    /* 打印VFG中的切片s */
+    static void printDot(VFGraph graph, Slice s, Set<Atom> alltests){
         String fname = Options.OUTDIR + "/" + s.kind + "/site" + s.name(); //文件路径（不带后缀）
 
         try {
@@ -58,9 +60,9 @@ public class PrintDot {
             ps.println("    graph[center = true,color=white,fontsize=10,font=courier,height=0.2,fontcolor=gray];");
 
             for (VFGNode tp :
-                (Options.printallVFG ? Main.graph.nodes.threeFinalValues() : //如果要打印所有VFG节点，遍历VFG图的所有节点（可能有重复），否则
+                (Options.printallVFG ? graph.nodes.threeFinalValues() : //如果要打印所有VFG节点，遍历VFG图的所有节点（可能有重复），否则
                 (Options.printFW ? s.reachable : s.nodes))) //如果要打印正向切片，遍历source可达的所有节点，否则只遍历切片内的节点
-                printDot(ps, s, tp, alltests); //输出流ps，切片s，VFG节点tp，
+                printDot(graph, ps, s, tp, alltests); //输出流ps，切片s，VFG节点tp，
 
 
             ps.println("} ");
@@ -71,28 +73,30 @@ public class PrintDot {
         }
     }
 
-    public static void printDot(PrintStream ps, Slice s, VFGNode v, Set<Atom> allExpr) { //ps输出流，切片，节点，测试原子
-        printLabel(v,
+    /* 打印VFG中切片s中的节点v的节点和出边 */
+    static void printDot(VFGraph graph, PrintStream ps, Slice s, VFGNode v, Set<Atom> allExpr) { //VFG，输出流，切片，节点，测试原子
+        printLabel(ps, graph, v,
                 s != null && s.source == v,
-                ps,
-                v.getCFGNode(),
-                v.accept(new NodePrint(), null),
                 !Options.printFW || s.inSlice(v)); //打印节点
-        printEdges(v, ps, s, allExpr); //打印出边
+        printEdges(ps, s, v, allExpr); //打印出边
     }
 
-    static void printLabel(VFGNode vn, boolean issource, PrintStream ps, Stmt n, Value v, boolean inslice) {
+    /* 打印节点vn */
+    static void printLabel(PrintStream ps, VFGraph graph, VFGNode vn, boolean issource, boolean inslice) {
+        Stmt n = vn.getCFGNode();
+        Value v = vn.accept(new NodePrint(), null);
+
         String color = "fillcolor=white";
-        if (n != null && VFGraph.isSourceCall(n)) //source节点边框颜色是红色，填充颜色是白灰
-            color = "color=red, fillcolor=white";
-        else if (issource) //
-            color = "color=red, fillcolor=lightgrey";
-        else if (vn.isSink() && (vn instanceof ReturnNode)) //分配器的返回是绿色，填充颜色是白灰
-            color = "color=green, fillcolor=lightgrey";
-        else if (vn.isSink()) //sink节点是绿色，填充颜色是白色
-            color = "color=green, fillcolor=white";
-        else if (vn instanceof RegionNode) //区域节点颜色是品红，填充颜色是白色
-            color = "color=magenta, fillcolor=white";
+        if (n != null && graph.isSourceCall(n))
+            color = "color=" + Code.SRC_COLOR + ", fillcolor=white";
+        else if (issource)
+            color = "color=" + Code.SRC_COLOR + ", fillcolor=lightgrey";
+        else if (vn.isSink() && (vn instanceof ReturnNode))
+            color = "color=" + Code.SINK_COLOR + ", fillcolor=lightgrey";
+        else if (vn.isSink())
+            color = "color=" + Code.SINK_COLOR + ", fillcolor=white";
+        else if (vn instanceof RegionNode)
+            color = "color=" + "magenta" +", fillcolor=white";
 
         if (vn instanceof AssignNode)
             assert v == vn.getCFGNode().getDefBoxes().get(0).getValue();
@@ -106,14 +110,67 @@ public class PrintDot {
         ps.println("n" + vn.id
                         + " [label=<<table border=\"0\" cellspacing=\"0\" cellpadding=\"0\"" //节点vn的内容是放在表格中的，表格边框宽度为0，单元格间距为0，单元格填充为0
                         + (inslice ? "" : " color=\"grey\"")
-                        + "><tr><td>" + PrintDot.fixString(expr)
-                        + ((n == null) ? " ? " : PrintDot.fixString(PrintDot.trim(n)))
-                        + "</td></tr><tr><td><font point-size=\"10\" color=\"#666666\">"
-                        + (vn.getMethod() == null ? " " : PrintDot.fixString(vn.getMethod().getName()))
-                        + " " + ((n == null) ? "" : location(n)) //CFG节点所在的代码位置
-                        + "</font></td></tr></table>>, shape=rectangle, style=filled," //形状
+                        + ">"
+                        + "<tr><td>"
+                        + PrintDot.fixString(expr) + ((n == null) ? " ? " : PrintDot.fixString(PrintDot.trim(n)))
+                        + "</td></tr>\n"
+                        + getLocation(vn)
+                        + "</table>>, shape=rectangle, style=filled," //形状
                         + color + "];" //颜色
         );
+    }
+
+    public static String getLocation(VFGNode vn){
+        StringBuilder toReturn = new StringBuilder();
+        if(vn instanceof RegionNode){
+            RegionNode regionNode = (RegionNode) vn;
+            Map<SootMethod, Set<Stmt>> where = regionNode.getwhere();
+            for (SootMethod method : where.keySet()) {
+                toReturn.append("<tr><td><font point-size=\"10\" color=\"#666666\">");
+                toReturn.append(PrintDot.fixString(method.getSignature())).append(" :");
+                toReturn.append("</font></td></tr>\n");
+                for (Stmt stmt : where.get(method)) {
+                    toReturn.append("<tr><td><font point-size=\"10\" color=\"#666666\">");
+                    toReturn.append(PrintDot.fixString(stmt.toString()));
+                    toReturn.append("</font></td></tr>\n");
+                }
+            }
+        } else {
+            toReturn.append("<tr><td><font point-size=\"10\" color=\"#666666\">");
+            toReturn.append(PrintDot.fixString(vn.getMethod().getSignature()));
+            toReturn.append("    ").append(location(vn.getCFGNode()));
+            toReturn.append("</font></td></tr>\n");
+        }
+
+        return toReturn.toString();
+    }
+
+    /* 打印节点v的出边 */
+    public static void printEdges(PrintStream ps, Slice s, VFGNode v, Set<Atom> allExpr) { //打印节点v的出边
+        if (!v.isSink())
+            for (VFGNode t : v.succs) //v的所有后继节点
+                if (s == null || Options.printFW || s.inSlice(t)) { //TODO：什么情况下 s == null
+                    //获取test说明
+                    BoolExpr b = v.guards.get(t); //到v的卫兵b
+                    if (allExpr != null && b != null)
+                        allExpr.addAll(b.getAtoms()); //添加b的所有原子到allExpr中
+
+                    String color = null;
+                    if(v instanceof ParamAtCall){
+                        if(t instanceof ParamAtEntry){
+                            color = "[color=blue];";
+                        } else {
+                            color = "[color=green];";
+                        }
+                    } else if (v instanceof ReturnNode){
+                        color = "[color=red];";
+                    }
+
+                    //打印边
+                    ps.println("n" + v.id + " -> " + "n" + t.id +
+                            (color != null ?
+                                    color : "[label=\"[" + PrintDot.fixString(b.toString()) + "]\"];"));
+                }
     }
 
     public static String location(Stmt stmt) {
@@ -124,29 +181,10 @@ public class PrintDot {
             SourceFileTag sourceFileTag = (SourceFileTag) declaringClass.getTag(SourceFileTag.NAME);
             String sourceFile = sourceFileTag.getSourceFile();
             location += sourceFile;
+            return location + ", line " + stmt.getJavaSourceStartLineNumber();
         }
-        return location + ", line " + stmt.getJavaSourceStartLineNumber();
+        return location;
     }
-
-
-
-    public static void printEdges(VFGNode v, PrintStream ps, Slice s, Set<Atom> allExpr) { //打印节点v的出边
-        if (!v.isSink())
-            for (VFGNode t : v.succs) //v的所有后继节点
-                if (s == null || Options.printFW || s.inSlice(t)) { //TODO：什么情况下 s == null
-                    //获取test说明
-                    BoolExpr b = v.guards.get(t); //到v的卫兵b
-                    if (allExpr != null && b != null)
-                        allExpr.addAll(b.getAtoms()); //添加b的所有原子到allExpr中
-
-                    //打印边
-                    ps.println("n" + v.id + " -> " + "n" + t.id + // v -> n
-                            ((v instanceof ParamAtCall && t instanceof ParamAtEntry) ? "[color=blue];" : //如果v是调用节点，边是蓝色
-                                    ((v instanceof ReturnNode) ? "[color=red];" : //如果v是返回节点，边是红色
-                                            "[label=\"[" + PrintDot.fixString(b.toString()) + "]\"];")));// 为边注释卫兵b
-                }
-    }
-
 
     static String fixString(String s) {
         if (s == null)
