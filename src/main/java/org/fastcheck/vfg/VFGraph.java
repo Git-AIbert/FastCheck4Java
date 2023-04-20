@@ -16,7 +16,7 @@ import soot.jimple.internal.JInstanceFieldRef;
 import soot.jimple.spark.sets.PointsToSetInternal;
 import soot.jimple.toolkits.callgraph.CallGraph;
 import soot.jimple.toolkits.callgraph.Edge;
-import soot.toolkits.graph.BriefUnitGraph;
+import soot.toolkits.graph.ExceptionalUnitGraph;
 import soot.toolkits.scalar.FlowSet;
 
 import java.util.*;
@@ -39,7 +39,10 @@ public class VFGraph {
     public void constructUnguardedGraph() throws Exception {
         for (SootMethod method : FastCheck.reachableMethods) {
             //生成控制流图
-            BriefUnitGraph cfg = FastCheck.cfgInfo.getCFG(method);
+            if(!method.hasActiveBody()){
+                continue;
+            }
+            ExceptionalUnitGraph cfg = FastCheck.cfgInfo.getCFG(method);
             //到达定义分析
             ReachingDefAnalysis reachDef = new ReachingDefAnalysis(cfg);
             //构造方法method的值流图
@@ -61,10 +64,17 @@ public class VFGraph {
                 node = get(stmt, defValue, true, method, -1);
                 if(!(defValue instanceof Local)){
                     node.addSucc(getRegion(defValue, stmt, method), BoolExpr.TRUE);
-                    if(defValue instanceof ArrayRef){ //如果是数组，还要直接污染数组名
-                        Value base = ((ArrayRef) defValue).getBase();
-                        node.addSucc(getRegion(base, stmt, method), BoolExpr.TRUE);
-                    }
+//                    if(defValue instanceof ArrayRef){ //如果是数组，还要直接污染数组名
+//                        Value base = ((ArrayRef) defValue).getBase();
+//                        node.addSucc(getRegion(base, stmt, method), BoolExpr.TRUE);
+//                    }
+                }
+                //TODO：数组，需要别名关系
+                if(defValue instanceof Local && defValue.getType() instanceof ArrayType){ //样例：<de.ecspride.LoopExample1: void onCreate(android.os.Bundle)>
+                    //不只要传递数组名，还要传递数组所在的区域
+                    JArrayRef arrayRef = new JArrayRef(defValue, IntConstant.v(0));
+                    VFGNode array_region = getRegion(arrayRef, stmt, method);
+                    node.addSucc(array_region, BoolExpr.TRUE);
                 }
             }
             //如果是非调用的赋值语句，与其等号右侧变量的定义连接
@@ -91,18 +101,18 @@ public class VFGraph {
                 CallGraph cg = Scene.v().getCallGraph(); //获取调用图
                 Iterator<Edge> edgeIterator = cg.edgesOutOf(stmt); //调用图边迭代器
                 InvokeExpr invokeExpr = stmt.getInvokeExpr(); //调用表达式
-                //TODO：java可变参数
                 if(invokeExpr instanceof DynamicInvokeExpr){
                     throw new Exception("未处理的调用类型");
                 }
-                int isInstanceInvokeExpr = 0;
                 if(invokeExpr instanceof InstanceInvokeExpr){
                     //base定值->base
-                    isInstanceInvokeExpr = 1;
                     InstanceInvokeExpr instanceInvokeExpr = (InstanceInvokeExpr) invokeExpr;
                     Value baseVal = instanceInvokeExpr.getBase();
                     VFGNode base = get(stmt, baseVal, false, method, -1);
                     connectWithDef(method, stmt, baseVal, reachDef.getFlowBefore(stmt), base);
+                    //TODO：base的成员变量 -> base
+                    VFGNode base_region = getRegion(baseVal, stmt, method);
+                    base_region.addSucc(base, BoolExpr.TRUE);
                 }
                 //实参定值->实参
                 for(int i = 0; i < stmt.getInvokeExpr().getArgCount(); i++){
@@ -115,7 +125,7 @@ public class VFGraph {
                         getRegion(argVal, stmt, method).addSucc(arg, BoolExpr.TRUE);
                     }
                 }
-                while(edgeIterator.hasNext()){
+                while(edgeIterator.hasNext()){ //TODO：spark如何处理对库类方法的调用
                     SootMethod tgt = edgeIterator.next().tgt();
                     if(tgt != null &&
                             tgt.getSubSignature().equals(invokeExpr.getMethod().getSubSignature())){
@@ -142,6 +152,13 @@ public class VFGraph {
                                     if(node != null){
                                         base.addSucc(node, BoolExpr.TRUE); //base -> result
                                         base_region.addSucc(node, BoolExpr.TRUE); //base.member -> result
+                                        if(defValue.getType() instanceof ArrayType){
+                                            //示例：<test.StringTestCode: void methodToCharArray()>
+                                            //不只要传递数组名，还要传递数组所在的区域
+                                            JArrayRef arg_array = new JArrayRef(defValue, IntConstant.v(0));
+                                            VFGNode result_region = getRegion(arg_array, stmt, method);
+                                            base.addSucc(result_region, BoolExpr.TRUE);
+                                        }
                                     }
                                 } else if (invokeExpr instanceof StaticInvokeExpr) {
                                     StaticInvokeExpr staticInvokeExpr = (StaticInvokeExpr) invokeExpr;
@@ -191,7 +208,6 @@ public class VFGraph {
                             InstanceInvokeExpr instanceInvokeExpr = (InstanceInvokeExpr) invokeExpr;
                             Value baseVal = instanceInvokeExpr.getBase();
                             VFGNode base = get(stmt, baseVal, false, method, -1);
-//                            IdentityStmt identityStmt = ids.get(0);
                             IdentityStmt identityStmt = FastCheck.cfgInfo.getIdentityStmt(tgt, CFGInfo.THIS);
                             Value thizVal = identityStmt.getLeftOp();
                             VFGNode thiz = get(identityStmt, thizVal, true, tgt, -1);
@@ -201,7 +217,6 @@ public class VFGraph {
                         for(int i = 0; i < stmt.getInvokeExpr().getArgCount(); i++){
                             Value argVal = stmt.getInvokeExpr().getArg(i);
                             VFGNode arg = get(stmt, argVal, false, method, i); //实参节点
-//                            IdentityStmt identityStmt = ids.get(i + isInstanceInvokeExpr); //形参对应的CFG节点
                             IdentityStmt identityStmt = FastCheck.cfgInfo.getIdentityStmt(tgt, i);
                             Value parVal = identityStmt.getLeftOp();
                             VFGNode par = get(identityStmt, parVal, true, tgt, i); //形参节点
@@ -218,21 +233,18 @@ public class VFGraph {
                                 }
                                 rets = FastCheck.cfgInfo.getReturnStmts(tgt);
                             }
-                            for (ReturnStmt returnStmt : rets) {
-                                Value retVal = returnStmt.getOp();
-                                VFGNode ret = get(returnStmt, retVal, false, tgt, 0);
-                                ret.addSucc(node, BoolExpr.TRUE);
+                            if(rets != null){
+                                for (ReturnStmt returnStmt : rets) {
+                                    Value retVal = returnStmt.getOp();
+                                    VFGNode ret = get(returnStmt, retVal, false, tgt, 0);
+                                    ret.addSucc(node, BoolExpr.TRUE);
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
-
-    private static boolean isRelevant(Value e) {
-        //TODO：判断e是否是要追踪的表达式
-        return true;
     }
 
     public static Value getDefValue(Stmt stmt){
@@ -283,14 +295,14 @@ public class VFGraph {
         return easyTaintConfig.isSourceMethod(method);
     }
 
-    boolean isSinkCall(Stmt n, int argNum) {
+    public boolean isSinkCall(Stmt n, int argNum) {
         if (n.containsInvokeExpr() && argNum >= 0) {
             return easyTaintConfig.isSinkMethod(n.getInvokeExpr().getMethod());
         }
         return false;
     }
 
-    boolean isWrapperCall(Stmt n) {
+    public boolean isWrapperCall(Stmt n) {
         if (n.containsInvokeExpr()) {
 //            return easyTaintConfig.isTransferMethod(n.getInvokeExpr().getMethod());
             return easyTaintWrapper.getMethodWrapType(n.getInvokeExpr().getMethod())
@@ -443,8 +455,9 @@ public class VFGraph {
                         connectWithDef(method, where, size, defs, node);
                     } else if (v instanceof NewExpr) {
 
-                    } else
-                        throw new Exception("未处理的Expr类型");
+                    } else if (v instanceof NewMultiArrayExpr){
+
+                    }
                 }
             } else if (!(v instanceof Constant)) {
                 throw new Exception("未处理的Value类型");

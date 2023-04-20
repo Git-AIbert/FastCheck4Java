@@ -6,7 +6,7 @@ import soot.SootMethod;
 import soot.Unit;
 import soot.Value;
 import soot.jimple.*;
-import soot.toolkits.graph.BriefUnitGraph;
+import soot.toolkits.graph.ExceptionalUnitGraph;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,12 +15,12 @@ import java.util.Map;
 public class CFGInfo {
 
     public static final int THIS = -1;
-    Map<SootMethod, BriefUnitGraph> cfgs = new HashMap<>();
+    Map<SootMethod, ExceptionalUnitGraph> cfgs = new HashMap<>();
     TwoLevelMap<SootMethod, Value, IdentityStmt> identityStmts = new TwoLevelMap<>();
     Map<SootMethod, ArrayList<ReturnStmt>> method2Rets = new HashMap<>();
     Map<SootMethod, ArrayList<IdentityStmt>> method2Ids = new HashMap<>();
 
-    public void addCFG(SootMethod method, BriefUnitGraph graph){
+    public void addCFG(SootMethod method, ExceptionalUnitGraph graph){
         cfgs.put(method, graph);
         for (Unit unit : graph.getBody().getUnits()) {
             if(unit instanceof IdentityStmt){
@@ -34,7 +34,7 @@ public class CFGInfo {
         }
     }
 
-    public BriefUnitGraph getCFG(SootMethod method){
+    public ExceptionalUnitGraph getCFG(SootMethod method){
         return cfgs.get(method);
     }
 

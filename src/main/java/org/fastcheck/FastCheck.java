@@ -19,13 +19,16 @@ import soot.jimple.infoflow.entryPointCreators.DefaultEntryPointCreator;
 import soot.jimple.infoflow.entryPointCreators.IEntryPointCreator;
 import soot.jimple.spark.SparkTransformer;
 import soot.jimple.toolkits.callgraph.CallGraph;
+import soot.jimple.toolkits.callgraph.Edge;
 import soot.options.Options;
 import soot.options.SparkOptions;
 import soot.tagkit.SourceFileTag;
 import soot.tagkit.SourceLnPosTag;
-import soot.toolkits.graph.BriefUnitGraph;
+import soot.toolkits.graph.ExceptionalUnitGraph;
+import soot.util.queue.QueueReader;
 
 import static org.fastcheck.Options.OUTDIR;
+import static soot.SootClass.BODIES;
 
 
 public class FastCheck {
@@ -85,11 +88,9 @@ public class FastCheck {
         //初始化soot
         initializeSoot(appPath, libPath, entryPointCreator.getRequiredClasses());
         SootMethod dummyMainMethod = entryPointCreator.createDummyMain();
-//        Collection<SootMethod> additionalEntryPointMethods = entryPointCreator.getAdditionalMethods();
         Scene.v().setEntryPoints(Collections.singletonList(dummyMainMethod));
         //污点配置
         this.easyTaintConfig = taintConfig;
-//        taintConfig = TaintConfig.readConfig(org.fastcheck.Options.taintConfig);
         //指针分析
         setSparkPointsToAnalysis();
         //计算CFG
@@ -126,20 +127,20 @@ public class FastCheck {
         Options.v().set_src_prec(Options.src_prec_java);
 
         // 设置调用图算法
-        Options.v().setPhaseOption("cg.spark", "on");
-        Options.v().setPhaseOption("cg.spark", "string-constants:true");
+//        Options.v().setPhaseOption("cg.spark", "on");
+//        Options.v().setPhaseOption("cg.spark", "string-constants:true");
         Options.v().set_whole_program(true);
-        Options.v().setPhaseOption("cg", "trim-clinit:false");
+//        Options.v().setPhaseOption("cg", "trim-clinit:false");
 
-        // 加载所有入口点类及其主体
+        // 加载所有参数类
         for (String className : classes)
-            Scene.v().addBasicClass(className, SootClass.BODIES); //添加参数类
+            Scene.v().addBasicClass(className, BODIES); //添加参数类
         Scene.v().loadNecessaryClasses(); //按照Options中的配置加载必要的类
         logger.info("Basic class loading done.");
 
         boolean hasClasses = false;
         for (String className : classes) {
-            SootClass c = Scene.v().forceResolve(className, SootClass.BODIES); //强制解析参数类
+            SootClass c = Scene.v().forceResolve(className, BODIES); //强制解析参数类
             if (c != null) {
                 c.setApplicationClass(); //将c设置为应用类
                 if (!c.isPhantomClass() && !c.isPhantom())
@@ -180,7 +181,7 @@ public class FastCheck {
 //        opt.put("ignore-types","false");
 //        opt.put("force-gc","false");
 //        opt.put("pre-jimplify","false");
-        opt.put("vta","true");
+//        opt.put("vta","true");
 //        opt.put("rta","true");
 //        opt.put("field-based","false");
 //        opt.put("types-for-sites","true");
@@ -208,6 +209,25 @@ public class FastCheck {
     void computeCFG(){
         Collection<SootClass> app = Scene.v().getApplicationClasses();
         CallGraph callGraph = Scene.v().getCallGraph();
+        //TODO:
+        Set<SootMethod> callees = new HashSet<>();
+        for (Edge edge : callGraph) {
+            callees.add(edge.src());
+            callees.add(edge.tgt());
+        }
+//        reachableMethods.addAll(callees);
+//        QueueReader<MethodOrMethodContext> methods = Scene.v().getReachableMethods().listener();
+//        while (methods.hasNext()){
+//            SootMethod method = (SootMethod)methods.next();
+//            if(!method.hasActiveBody() && !method.isNative()){
+//                SootClass clazz = method.getDeclaringClass();
+//                clazz.setApplicationClass();
+//                Scene.v().addBasicClass(clazz.getName(), BODIES);
+////                method.retrieveActiveBody();
+//            }
+//        }
+//
+//        Scene.v().loadNecessaryClasses();
         for (SootClass sc : app) {
             for (SootMethod method : sc.getMethods()) {
                 if(callGraph.edgesInto(method).hasNext()
@@ -219,10 +239,12 @@ public class FastCheck {
         }
         for (SootMethod method : reachableMethods) {
             //生成控制流图
-            BriefUnitGraph cfg = cfgInfo.getCFG(method);
+            ExceptionalUnitGraph cfg = cfgInfo.getCFG(method);
             if(cfg == null){
-                cfg = new BriefUnitGraph(method.retrieveActiveBody());
-                cfgInfo.addCFG(method, cfg);
+                if(method.hasActiveBody()){
+                    cfg = new ExceptionalUnitGraph(method.getActiveBody());
+                    cfgInfo.addCFG(method, cfg);
+                }
             }
         }
     }
@@ -233,7 +255,7 @@ public class FastCheck {
         for(int i = 0; i < numCompilationUnit; i++){
             CompilationUnit compilationUnit = program.getCompilationUnit(i);
             for (TypeDecl typeDecl : compilationUnit.getTypeDeclList()) {
-                if(typeDecl instanceof ClassDecl){ //类定义 TODO：不清楚是否适用于内部类
+                if(typeDecl instanceof ClassDecl){ //类定义
                     ClassDecl classDecl = (ClassDecl) typeDecl;
                     addMethodTag(classDecl);
                 }
@@ -256,17 +278,18 @@ public class FastCheck {
         for (BodyDecl bodyDecl : classDecl.getBodyDecls()) {
             SootMethod sootMethod = null;
             int start = -1, end = -1;
-            /*if(bodyDecl instanceof FieldDeclaration){
-                FieldDeclaration fieldDeclaration = (FieldDeclaration) bodyDecl;
-                if(fieldDeclaration.isStatic()){ //对应静态初始化器<clinit>中的函数
-                    SootMethod clinit = sootClass.getMethodByName("<clinit>");
-                    if(!clinit.hasActiveBody()) continue;
-                    for (Unit unit : clinit.getActiveBody().getUnits()) {
-                        soot.jimple.Stmt stmt = (soot.jimple.Stmt) unit;
-                        stmt.addTag(sourceFileTag);//找到其对应的文件路径
-                    }
-                }
-            } else */if(bodyDecl instanceof MethodDecl) { //函数定义
+//            if(bodyDecl instanceof FieldDeclaration){
+//                FieldDeclaration fieldDeclaration = (FieldDeclaration) bodyDecl;
+//                if(fieldDeclaration.isStatic()){ //对应静态初始化器<clinit>中的函数
+//                    SootMethod clinit = sootClass.getMethodByName("<clinit>");
+//                    if(!clinit.hasActiveBody()) continue;
+//                    for (Unit unit : clinit.getActiveBody().getUnits()) {
+//                        soot.jimple.Stmt stmt = (soot.jimple.Stmt) unit;
+//                        stmt.addTag(sourceFileTag);//找到其对应的文件路径
+//                    }
+//                }
+//            } else
+            if(bodyDecl instanceof MethodDecl) { //函数定义
                 MethodDecl methodDecl = (MethodDecl) bodyDecl;
                 sootMethod = methodDecl.sootMethod;
                 start = methodDecl.getStart();
@@ -299,9 +322,10 @@ public class FastCheck {
     static void addStmtTag(){
         for( SootMethod method : reachableMethods){
             //为每个stmt添加methodTag
-            for (Unit unit : method.retrieveActiveBody().getUnits()) {
-                unit.addTag(new MethodTag(method));
-            }
+            if(method.hasActiveBody())
+                for (Unit unit : method.getActiveBody().getUnits()) {
+                    unit.addTag(new MethodTag(method));
+                }
         }
     }
 

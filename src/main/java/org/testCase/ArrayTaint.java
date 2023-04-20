@@ -9,8 +9,8 @@ public class ArrayTaint {
         array[1] = "neutral";
         array[0] = tainted;
 
-        ClassWithFinal<String> c = new ClassWithFinal<String>(array);
-        String[] taintTaint = c.a;
+        ClassWithFinal<Object> c = new ClassWithFinal<Object>(array);
+        String[] taintTaint = (String[]) c.a;
         String y = taintTaint[0];
 
         SourceSink.sink(y);

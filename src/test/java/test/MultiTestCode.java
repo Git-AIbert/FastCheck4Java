@@ -171,6 +171,7 @@ public class MultiTestCode {
 		cm.publish(data[0]);
 	}
 
+	//TODO:source
 	public void multiSinkTest1() {
 		ByteArrayOutputStream outbytes = new ByteArrayOutputStream();
 		byte[] senbytes = outbytes.toByteArray(); // source

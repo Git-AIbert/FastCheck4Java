@@ -7,6 +7,7 @@ import org.fastcheck.vfg.*;
 import soot.SootClass;
 import soot.SootMethod;
 import soot.Value;
+import soot.jimple.InvokeExpr;
 import soot.jimple.Stmt;
 import soot.tagkit.SourceFileTag;
 
@@ -60,8 +61,8 @@ public class PrintDot {
             ps.println("    graph[center = true,color=white,fontsize=10,font=courier,height=0.2,fontcolor=gray];");
 
             for (VFGNode tp :
-                (Options.printallVFG ? graph.nodes.threeFinalValues() : //如果要打印所有VFG节点，遍历VFG图的所有节点（可能有重复），否则
-                (Options.printFW ? s.reachable : s.nodes))) //如果要打印正向切片，遍历source可达的所有节点，否则只遍历切片内的节点
+                    (Options.printallVFG ? graph.nodes.threeFinalValues() : //如果要打印所有VFG节点，遍历VFG图的所有节点（可能有重复），否则
+                            (Options.printFW ? s.reachable : s.nodes))) //如果要打印正向切片，遍历source可达的所有节点，否则只遍历切片内的节点
                 printDot(graph, ps, s, tp, alltests); //输出流ps，切片s，VFG节点tp，
 
 
@@ -75,10 +76,16 @@ public class PrintDot {
 
     /* 打印VFG中切片s中的节点v的节点和出边 */
     static void printDot(VFGraph graph, PrintStream ps, Slice s, VFGNode v, Set<Atom> allExpr) { //VFG，输出流，切片，节点，测试原子
-        printLabel(ps, graph, v,
-                s != null && s.source == v,
+        boolean isSource = false;
+        for (Set<Slice> sliceSet : FastCheck.producers.values())
+            for (Slice slice : sliceSet)
+                if (slice.source == v) {
+                    isSource = true;
+                    break;
+                }
+        printLabel(ps, graph, v, isSource,
                 !Options.printFW || s.inSlice(v)); //打印节点
-        printEdges(ps, s, v, allExpr); //打印出边
+        printEdges(ps, graph, s, v, allExpr); //打印出边
     }
 
     /* 打印节点vn */
@@ -87,7 +94,7 @@ public class PrintDot {
         Value v = vn.accept(new NodePrint(), null);
 
         String color = "fillcolor=white";
-        if (n != null && graph.isSourceCall(n))
+        if (n != null && graph.isSourceCall(n) && vn instanceof AssignNode)
             color = "color=" + Code.SRC_COLOR + ", fillcolor=white";
         else if (issource)
             color = "color=" + Code.SRC_COLOR + ", fillcolor=lightgrey";
@@ -108,15 +115,15 @@ public class PrintDot {
 
 
         ps.println("n" + vn.id
-                        + " [label=<<table border=\"0\" cellspacing=\"0\" cellpadding=\"0\"" //节点vn的内容是放在表格中的，表格边框宽度为0，单元格间距为0，单元格填充为0
-                        + (inslice ? "" : " color=\"grey\"")
-                        + ">"
-                        + "<tr><td>"
-                        + PrintDot.fixString(expr) + ((n == null) ? " ? " : PrintDot.fixString(PrintDot.trim(n)))
-                        + "</td></tr>\n"
-                        + getLocation(vn)
-                        + "</table>>, shape=rectangle, style=filled," //形状
-                        + color + "];" //颜色
+                + " [label=<<table border=\"0\" cellspacing=\"0\" cellpadding=\"0\"" //节点vn的内容是放在表格中的，表格边框宽度为0，单元格间距为0，单元格填充为0
+                + (inslice ? "" : " color=\"grey\"")
+                + ">"
+                + "<tr><td>"
+                + PrintDot.fixString(expr) + ((n == null) ? " ? " : PrintDot.fixString(PrintDot.trim(n)))
+                + "</td></tr>\n"
+                + getLocation(vn)
+                + "</table>>, shape=rectangle, style=filled," //形状
+                + color + "];" //颜色
         );
     }
 
@@ -146,7 +153,7 @@ public class PrintDot {
     }
 
     /* 打印节点v的出边 */
-    public static void printEdges(PrintStream ps, Slice s, VFGNode v, Set<Atom> allExpr) { //打印节点v的出边
+    public static void printEdges(PrintStream ps, VFGraph graph, Slice s, VFGNode v, Set<Atom> allExpr) { //打印节点v的出边
         if (!v.isSink())
             for (VFGNode t : v.succs) //v的所有后继节点
                 if (s == null || Options.printFW || s.inSlice(t)) { //TODO：什么情况下 s == null
@@ -155,21 +162,31 @@ public class PrintDot {
                     if (allExpr != null && b != null)
                         allExpr.addAll(b.getAtoms()); //添加b的所有原子到allExpr中
 
-                    String color = null;
+                    //蓝色代表非包装器函数的调用边
+                    //红色代表非包装器函数的返回边
+                    //绿色代表包装器函数的边
+                    //如果没有颜色，且边的任何一端都不是区域，则添加条件标签
+                    String colorOrLabel = "";
                     if(v instanceof ParamAtCall){
-                        if(t instanceof ParamAtEntry){
-                            color = "[color=blue];";
+                        if(!((ParamAtCall) v).isWrapper){
+                            colorOrLabel = "[color=blue];";
                         } else {
-                            color = "[color=green];";
+                            colorOrLabel = "[color=green];";
                         }
                     } else if (v instanceof ReturnNode){
-                        color = "[color=red];";
+                        colorOrLabel = "[color=red];";
+                    } else if (v instanceof RegionNode){
+                        if(graph.isWrapperCall(t.getCFGNode())){
+                            colorOrLabel = "[color=green];";
+                        }
+                    }
+
+                    if(colorOrLabel.equals("") && !(v instanceof RegionNode || t instanceof RegionNode)){
+                        colorOrLabel = "[label=\"[" + PrintDot.fixString(b.toString()) + "]\"];";
                     }
 
                     //打印边
-                    ps.println("n" + v.id + " -> " + "n" + t.id +
-                            (color != null ?
-                                    color : "[label=\"[" + PrintDot.fixString(b.toString()) + "]\"];"));
+                    ps.println("n" + v.id + " -> " + "n" + t.id + colorOrLabel);
                 }
     }
 
@@ -179,9 +196,11 @@ public class PrintDot {
         if(methodTag != null){
             SootClass declaringClass = methodTag.getMethod().getDeclaringClass();
             SourceFileTag sourceFileTag = (SourceFileTag) declaringClass.getTag(SourceFileTag.NAME);
-            String sourceFile = sourceFileTag.getSourceFile();
-            location += sourceFile;
-            return location + ", line " + stmt.getJavaSourceStartLineNumber();
+            if(sourceFileTag != null){
+                String sourceFile = sourceFileTag.getSourceFile();
+                location += sourceFile;
+                return location + ", line " + stmt.getJavaSourceStartLineNumber();
+            }
         }
         return location;
     }

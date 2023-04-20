@@ -5,10 +5,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 
+import org.fastcheck.tag.ASTNodeTag;
 import soot.Local;
 import soot.Scene;
 import soot.SootMethod;
 import soot.SootMethodRef;
+import soot.jimple.AssignStmt;
 import soot.jimple.Jimple;
 import soot.jimple.JimpleBody;
 
@@ -1206,7 +1208,9 @@ public class ConstructorDecl extends BodyDecl implements Cloneable {
 						Local l = asLocal(b, f.getInit().type().emitCastTo(b, f.getInit(), f.type()), // AssignConversion
 								f.type().getSootType());
 						b.setLine(f);
-						b.add(Jimple.v().newAssignStmt(Jimple.v().newInstanceFieldRef(base, f.sootRef()), l));
+						AssignStmt stmt = Jimple.v().newAssignStmt(Jimple.v().newInstanceFieldRef(base, f.sootRef()), l);
+						stmt.addTag(new ASTNodeTag(f));
+						b.add(stmt);
 					}
 				} else if (bodyDecl instanceof InstanceInitializer && bodyDecl.generate()) {
 					bodyDecl.jimplify2(b);

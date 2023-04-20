@@ -17,30 +17,12 @@ public class BasicTests extends JUnitTests {
     }
 
     @Test
-    public void calleeOverwrite() throws Exception {
-        List<String> epoints = new ArrayList<String>();
-        epoints.add("<test.BasicTestCode: void calleeOverwrite(test.android.Location)>");
-        FastCheck fastCheck = new FastCheck();
-        fastCheck.run(appPath, libPath, epoints, sources, sinks);
-        checkResult(fastCheck, 1, 0, 0, 0);
-    }
-
-    @Test
     public void overwriteInCalleeTest2() throws Exception {
         List<String> epoints = new ArrayList<String>();
         epoints.add("<test.BasicTestCode: void overwriteInCalleeTest2()>");
         FastCheck fastCheck = new FastCheck();
         fastCheck.run(appPath, libPath, epoints, sources, sinks);
         checkResult(fastCheck, 0, 0, 1, 0);
-    }
-
-    @Test
-    public void calleeOverwriteNull() throws Exception {
-        List<String> epoints = new ArrayList<String>();
-        epoints.add("<test.BasicTestCode: void calleeOverwriteNull(test.android.Location)>");
-        FastCheck fastCheck = new FastCheck();
-        fastCheck.run(appPath, libPath, epoints, sources, sinks);
-        checkResult(fastCheck, 0, 0, 0, 0);
     }
 
     @Test

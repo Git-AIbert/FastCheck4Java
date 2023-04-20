@@ -210,7 +210,9 @@ public class EasyTaintWrapper {
      */
     private MethodWrapType getMethodWrapTypeDirect(String className, String subSignature) {
         if (alwaysModelEqualsHashCode
-                && (subSignature.equals("boolean equals(java.lang.Object)") || subSignature.equals("int hashCode()")))
+                && (subSignature.equals("boolean equals(java.lang.Object)")
+                || subSignature.equals("int hashCode()")
+                || subSignature.equals("java.lang.String toString()")))
             return MethodWrapType.CreateTaint;
 
         Set<String> cEntries = classList.get(className);

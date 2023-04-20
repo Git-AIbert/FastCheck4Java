@@ -12,6 +12,7 @@ import soot.jimple.IfStmt;
 import soot.jimple.Stmt;
 import soot.jimple.SwitchStmt;
 import soot.toolkits.graph.BriefUnitGraph;
+import soot.toolkits.graph.ExceptionalUnitGraph;
 
 import java.util.HashMap;
 import java.util.List;
@@ -22,7 +23,7 @@ public class GuardsCFG {
     private Stmt end = null;
     private SootMethod method = null;
 
-    private BriefUnitGraph cfg;
+    private ExceptionalUnitGraph cfg;
     private Slice slice;
     Indexer<Unit> indexer;
     private Stmt exitNode = null;

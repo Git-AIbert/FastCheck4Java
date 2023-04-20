@@ -395,6 +395,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.ThrowStmt newThrowStmt(Value op, ASTNode location) {
       soot.jimple.ThrowStmt stmt = Jimple.v().newThrowStmt(op);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(op);
       if(tag != null) stmt.getOpBox().addTag(tag);
       return stmt;
@@ -404,6 +405,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.ExitMonitorStmt newExitMonitorStmt(Value op, ASTNode location) {
       soot.jimple.ExitMonitorStmt stmt = Jimple.v().newExitMonitorStmt(op);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(op);
       if(tag != null) stmt.getOpBox().addTag(tag);
       return stmt;
@@ -413,6 +415,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.EnterMonitorStmt newEnterMonitorStmt(Value op, ASTNode location) {
       soot.jimple.EnterMonitorStmt stmt = Jimple.v().newEnterMonitorStmt(op);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(op);
       if(tag != null) stmt.getOpBox().addTag(tag);
       return stmt;
@@ -422,19 +425,23 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.GotoStmt newGotoStmt(Unit target, ASTNode location) {
       soot.jimple.GotoStmt stmt = Jimple.v().newGotoStmt(target);
+      stmt.addTag(new ASTNodeTag(location));
       return stmt;
     }
 
 
 
     public soot.jimple.ReturnVoidStmt newReturnVoidStmt(ASTNode location) {
-      return Jimple.v().newReturnVoidStmt();
+        ReturnVoidStmt stmt = Jimple.v().newReturnVoidStmt();
+        stmt.addTag(new ASTNodeTag(location));
+        return stmt;
     }
 
 
 
     public soot.jimple.ReturnStmt newReturnStmt(Value op, ASTNode location) {
       soot.jimple.ReturnStmt stmt = Jimple.v().newReturnStmt(op);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(op);
       if(tag != null) stmt.getOpBox().addTag(tag);
       return stmt;
@@ -444,6 +451,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.IfStmt newIfStmt(Value op, Unit target, ASTNode location) {
       soot.jimple.IfStmt stmt = Jimple.v().newIfStmt(op, target);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(op);
       if(tag != null) stmt.getConditionBox().addTag(tag);
       return stmt;
@@ -453,6 +461,7 @@ public class Body extends java.lang.Object {
     
     public soot.jimple.IdentityStmt newIdentityStmt(Value local, Value identityRef, ASTNode location) {
       soot.jimple.IdentityStmt stmt = Jimple.v().newIdentityStmt(local, identityRef);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag left = getTag(local);
       if(left != null) stmt.getLeftOpBox().addTag(left);
       soot.tagkit.Tag right = getTag(identityRef);
@@ -464,6 +473,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.AssignStmt newAssignStmt(Value variable, Value rvalue, ASTNode location) {
       soot.jimple.AssignStmt stmt = Jimple.v().newAssignStmt(variable, rvalue);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag left = getTag(variable);
       if(left != null) stmt.getLeftOpBox().addTag(left);
       soot.tagkit.Tag right = getTag(rvalue);
@@ -475,6 +485,7 @@ public class Body extends java.lang.Object {
 
     public soot.jimple.InvokeStmt newInvokeStmt(Value op, ASTNode location) {
       soot.jimple.InvokeStmt stmt = Jimple.v().newInvokeStmt(op);
+      stmt.addTag(new ASTNodeTag(location));
       soot.tagkit.Tag tag = getTag(op);
       if(tag != null) stmt.getInvokeExprBox().addTag(tag);
       return stmt;
@@ -586,6 +597,7 @@ public class Body extends java.lang.Object {
     private void createTag(soot.Value value, ASTNode node) {
       if(node == null || tagMap.containsKey(value))
         return;
+      tagMap.put(value, new ASTNodeTag(node));
       if(node.getStart() != 0 && node.getEnd() != 0) { 
         int line = node.getLine(node.getStart());
         int column = node.getColumn(node.getStart());

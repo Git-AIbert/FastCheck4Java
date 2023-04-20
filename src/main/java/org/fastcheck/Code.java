@@ -57,7 +57,7 @@ public class Code {
     }
 
     public String format(){
-        StringBuilder sb = new StringBuilder(code);
+        StringBuilder sb = new StringBuilder(code.replace("%s", "%%s"));
         if(level != INITIAL){
             sb.insert(0, "<font color=" + colors[level] + ">");
             sb.append("</font>");

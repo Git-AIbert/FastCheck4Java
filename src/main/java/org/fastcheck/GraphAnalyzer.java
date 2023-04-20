@@ -63,12 +63,16 @@ public class GraphAnalyzer {
         graph = vfg;
 
         for (SootMethod method : FastCheck.reachableMethods) {
-            if (!graph.isSource(method)) //如果fun 不是init函数 且 不是已经声明的source
+            if (!graph.isSource(method)){ //如果fun 不是init函数 且 不是已经声明的source
+                if(!method.hasActiveBody()){
+                    continue;
+                }
                 for (Unit unit : method.getActiveBody().getUnits()){ //遍历函数中的CFG节点
                     Stmt stmt = (Stmt) unit;
                     if (graph.isSourceCall(stmt)) //如果节点n是 已经声明的source
                         sites.add(new Pair<SootMethod, Stmt>(method, stmt)); //添加到sites中
                 }
+            }
         }
 
         for (int i = 1; !sites.isEmpty(); i++) {
