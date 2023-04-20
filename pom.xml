@@ -646,11 +646,11 @@
         </dependency>
 
         <dependency>
-            <groupId>com.sat4j</groupId>  <!-- 库名称，也可以自定义 -->
-            <artifactId>sat4j</artifactId>    <!--库名称，也可以自定义-->
-            <version>1.6</version> <!--版本号-->
-            <scope>system</scope> <!--作用域-->
-            <systemPath>/Users/ceshi/Desktop/soot-develop/jars/sat4j-1.6.jar</systemPath> <!--项目根目录下的lib文件夹下-->
+            <groupId>com.sat4j</groupId>
+            <artifactId>sat4j</artifactId>
+            <version>1.6</version>
+            <scope>system</scope>
+            <systemPath>${basedir}/jars/sat4j-1.6.jar</systemPath>
         </dependency>
 
     </dependencies>
