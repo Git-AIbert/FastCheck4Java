@@ -37,11 +37,8 @@ public class VFGraph {
     }
 
     public void constructUnguardedGraph() throws Exception {
-        for (SootMethod method : FastCheck.reachableMethods) {
-            //生成控制流图
-            if(!method.hasActiveBody()){
-                continue;
-            }
+        Set<SootMethod> methods = FastCheck.cfgInfo.getMethods();
+        for (SootMethod method : methods) {
             ExceptionalUnitGraph cfg = FastCheck.cfgInfo.getCFG(method);
             //到达定义分析
             ReachingDefAnalysis reachDef = new ReachingDefAnalysis(cfg);

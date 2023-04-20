@@ -209,24 +209,18 @@ public class FastCheck {
     void computeCFG(){
         Collection<SootClass> app = Scene.v().getApplicationClasses();
         CallGraph callGraph = Scene.v().getCallGraph();
-        //TODO:
         Set<SootMethod> callees = new HashSet<>();
-        for (Edge edge : callGraph) {
-            callees.add(edge.src());
-            callees.add(edge.tgt());
-        }
-//        reachableMethods.addAll(callees);
-//        QueueReader<MethodOrMethodContext> methods = Scene.v().getReachableMethods().listener();
-//        while (methods.hasNext()){
-//            SootMethod method = (SootMethod)methods.next();
+        QueueReader<MethodOrMethodContext> methods = Scene.v().getReachableMethods().listener();
+        while (methods.hasNext()){
+            SootMethod method = (SootMethod)methods.next();
+            callees.add(method);
 //            if(!method.hasActiveBody() && !method.isNative()){
 //                SootClass clazz = method.getDeclaringClass();
 //                clazz.setApplicationClass();
 //                Scene.v().addBasicClass(clazz.getName(), BODIES);
 ////                method.retrieveActiveBody();
 //            }
-//        }
-//
+        }
 //        Scene.v().loadNecessaryClasses();
         for (SootClass sc : app) {
             for (SootMethod method : sc.getMethods()) {
@@ -237,6 +231,7 @@ public class FastCheck {
                 }
             }
         }
+        //TODO：怎么获取所有可达方法的方法体
         for (SootMethod method : reachableMethods) {
             //生成控制流图
             ExceptionalUnitGraph cfg = cfgInfo.getCFG(method);

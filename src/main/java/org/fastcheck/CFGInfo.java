@@ -11,6 +11,7 @@ import soot.toolkits.graph.ExceptionalUnitGraph;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 public class CFGInfo {
 
@@ -32,6 +33,10 @@ public class CFGInfo {
                 addReturnStmt(method, returnStmt);
             }
         }
+    }
+
+    public Set<SootMethod> getMethods(){
+        return cfgs.keySet();
     }
 
     public ExceptionalUnitGraph getCFG(SootMethod method){

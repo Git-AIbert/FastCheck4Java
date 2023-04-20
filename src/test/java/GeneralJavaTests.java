@@ -22,6 +22,7 @@ public class GeneralJavaTests {
                 + ":/Users/ceshi/.m2/repository/com/google/android/android/2.2.1/android-2.2.1.jar";
 
         sources = new ArrayList<String>();
+        sources.add("<edu.mit.outputstream.TelephonyManager: java.lang.String getDeviceId()>");
         sources.add("<android.telephony.TelephonyManager: java.lang.String getDeviceId()>");
         sources.add("<android.location.LocationManager: android.location.Location getLastKnownLocation(java.lang.String)>");
 
@@ -222,7 +223,7 @@ public class GeneralJavaTests {
     @Test
     public void StringToOutputStream1() throws Exception{
         List<String> entryPoints = new ArrayList<String>();
-        entryPoints.add("<edu.mit.outputstream.MainActivity: void onCreate(android.os.Bundle)>");
+        entryPoints.add("<edu.mit.outputstream.TestActivity: void onCreate(android.os.Bundle)>");
         FastCheck fastCheck = new FastCheck();
         fastCheck.run(appPath, libPath, entryPoints, sources, sinks);
         checkResult(fastCheck, 0, 0, 1, 0);
